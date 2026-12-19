@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Method guide · ChBE 2250</title>
+<meta name="claude:search" content="Course notes for ChBE 2250, Modeling and Simulation in Chemical Engineering, Spring 2027: Python lessons built around chemical engineering models, each with a downloadable Jupyter notebook. Covers numerical error, quadrature, linear material balances, recycle iteration, root finding, equations of state, and the adiabatic CSTR.">
+<link rel="stylesheet" href="static/style.css">
+</head><body>
+<header class="bar"><a class="brand" href="index.html">
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
+<a class="lab" href="https://lab.dev.vanderbilt.edu/jiang-lab/teaching/">Jiang Lab</a></header>
+<div class="wrap"><nav class="side"><ul class="top"><li><a href="index.html">Home</a></li><li><a href="start.html">Getting started</a></li><li><a href="primer.html">Python primer</a></li><li><a class="on" href="reference.html">Method guide</a></li></ul>
+<p class="unit"><a href="unit1.html">Unit 1. Algebraic models</a></p><ul>
+<li><a href="lessons/01-numbers-and-error.html"><span class="d">1.12</span> Python, Jupyter, and numerical error</a></li>
+<li><a href="lessons/02-quadrature.html"><span class="d">1.14</span> Heater duty and numerical integration</a></li>
+<li><a href="lessons/03-linear-balances.html"><span class="d">1.19</span> Material balances as linear systems</a></li>
+<li><a href="lessons/04-rank-and-specification.html"><span class="d">1.21</span> Under- and over-specified separation trains</a></li>
+<li><a href="lessons/05-recycle-iteration.html"><span class="d">1.26</span> Recycle, tear streams, and iteration</a></li>
+<li><a href="lessons/06-inert-purge.html"><span class="d">1.28</span> Inert buildup and purge</a></li>
+<li><a href="lessons/07-root-finding.html"><span class="d">2.2</span> Real gases and root finding</a></li>
+<li><a href="lessons/08-van-der-waals.html"><span class="d">2.4</span> Molar volume from the van der Waals equation</a></li>
+<li><a href="lessons/09-adiabatic-cstr.html"><span class="d">2.9</span> The adiabatic CSTR and Newton's method in several variables</a></li>
+</ul>
+<p class="unit"><a href="unit2.html">Unit 2. Aspen Plus</a></p><ul>
+</ul>
+<p class="unit"><a href="unit3.html">Unit 3. Models meet data</a></p><ul>
+</ul>
+<p class="unit"><a href="unit4.html">Unit 4. Dynamics and design</a></p><ul>
+</ul></nav>
+<main><div class="hero"><p class="kicker">REFERENCE</p><h1>Which method? A guide by model structure</h1></div><p>Step 5 of the protocol asks you to <strong>identify the mathematical structure</strong> of the model and choose a method. This page collects the choices from Unit 1 in one place. It grows as the course goes on.</p>
+<h2>Step 1: what kind of problem is it?</h2>
+<table>
+<thead>
+<tr>
+<th>If the model is...</th>
+<th>it is a...</th>
+<th>Lesson</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a balance containing <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x0222B;</mo><msub><mi>c</mi><mi>p</mi></msub><mspace width="0.167em" /><mi>d</mi><mi>T</mi></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x0222B;</mo><mi>r</mi><mspace width="0.167em" /><mi>d</mi><mi>V</mi></mrow></math>, an average over a profile</td>
+<td><strong>definite integral</strong></td>
+<td><a href="lessons/02-quadrature.html">1.14</a></td>
+</tr>
+<tr>
+<td>material balances with known compositions or split fractions</td>
+<td><strong>linear system</strong> <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi><mi>&#x1D431;</mi><mo>&#x0003D;</mo><mi>&#x1D41B;</mi></mrow></math></td>
+<td><a href="lessons/03-linear-balances.html">1.19</a>, <a href="lessons/04-rank-and-specification.html">1.21</a></td>
+</tr>
+<tr>
+<td>a flowsheet with a recycle, solved unit by unit</td>
+<td><strong>fixed point</strong> <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x1D431;</mi><mo>&#x0003D;</mo><mi>&#x1D420;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D431;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></td>
+<td><a href="lessons/05-recycle-iteration.html">1.26</a>, <a href="lessons/06-inert-purge.html">1.28</a></td>
+</tr>
+<tr>
+<td>one implicit equation (equation of state, a single balance)</td>
+<td><strong>nonlinear equation</strong> <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>f</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mn>0</mn></mrow></math></td>
+<td><a href="lessons/07-root-finding.html">2.2</a>, <a href="lessons/08-van-der-waals.html">2.4</a></td>
+</tr>
+<tr>
+<td>coupled nonlinear balances (e.g. species + energy with Arrhenius kinetics)</td>
+<td><strong>nonlinear system</strong> <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x1D41F;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D431;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mrow><mn mathvariant="bold">0</mn></mrow></mrow></math></td>
+<td><a href="lessons/09-adiabatic-cstr.html">2.9</a></td>
+</tr>
+</tbody>
+</table>
+<h2>Step 2: choose the method</h2>
+<h3>Integrals</h3>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a function you can evaluate anywhere</td>
+<td><code>scipy.integrate.quad(f, a, b)</code></td>
+<td>adaptive; returns value and error estimate</td>
+</tr>
+<tr>
+<td>tabulated data, evenly or unevenly spaced</td>
+<td><code>integrate.trapezoid(y, x)</code>, <code>integrate.simpson(y, x=x)</code></td>
+<td>trapezoid error <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x0221D;</mo><msup><mi>h</mi><mn>2</mn></msup></mrow></math>, Simpson <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x0221D;</mo><msup><mi>h</mi><mn>4</mn></msup></mrow></math></td>
+</tr>
+<tr>
+<td>check</td>
+<td>halve the step and compare; error-vs-step slope = order</td>
+<td>constant-property limit</td>
+</tr>
+</tbody>
+</table>
+<h3>Linear systems</h3>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>square, well-posed</td>
+<td><code>np.linalg.solve(A, b)</code></td>
+<td>Gaussian elimination with partial pivoting, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x0007E;</mi><mfrac><mn>2</mn><mn>3</mn></mfrac><msup><mi>n</mi><mn>3</mn></msup></mrow></math></td>
+</tr>
+<tr>
+<td>same <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi></mrow></math>, many right-hand sides</td>
+<td><code>scipy.linalg.lu_factor</code> once, then <code>lu_solve</code></td>
+<td>each solve <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x0007E;</mi><msup><mi>n</mi><mn>2</mn></msup></mrow></math></td>
+</tr>
+<tr>
+<td>more equations than unknowns</td>
+<td><code>np.linalg.lstsq(A, b)</code></td>
+<td>least squares; look at the residuals</td>
+</tr>
+<tr>
+<td>check the specification</td>
+<td><code>np.linalg.matrix_rank(A)</code>, rank of <code>np.column_stack([A, b])</code>, <code>np.linalg.svd</code></td>
+<td>rank deficient = missing spec; inconsistent = contradictory specs</td>
+</tr>
+<tr>
+<td>check conditioning</td>
+<td><code>np.linalg.cond(A)</code></td>
+<td>above about <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msup><mn>10</mn><mrow><mn>12</mn></mrow></msup></mrow></math>, treat as singular</td>
+</tr>
+</tbody>
+</table>
+<h3>Recycle and fixed-point iteration</h3>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>simple loop, robust</td>
+<td>successive substitution</td>
+<td>converges if spectral radius <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003C1;</mi><mo stretchy="false">&#x00028;</mo><mi>G</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003C;</mo><mn>1</mn></mrow></math>; slow as <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003C1;</mi><mo>&#x02192;</mo><mn>1</mn></mrow></math></td>
+</tr>
+<tr>
+<td>slow loop</td>
+<td>Wegstein (bounded <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>q</mi></mrow></math>)</td>
+<td>Aspen's default tear-stream method</td>
+</tr>
+<tr>
+<td>fewest flowsheet evaluations</td>
+<td>solve <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x1D420;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D431;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>&#x1D431;</mi><mo>&#x0003D;</mo><mn>0</mn></mrow></math> with <code>optimize.fsolve</code></td>
+<td>needs a good guess; use continuation</td>
+</tr>
+</tbody>
+</table>
+<h3>One nonlinear equation</h3>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>you can bracket the root</td>
+<td><code>optimize.brentq(f, a, b)</code></td>
+<td>guaranteed and fast: the default choice</td>
+</tr>
+<tr>
+<td>a good guess and the derivative</td>
+<td><code>optimize.newton(f, x0, fprime=df)</code></td>
+<td>quadratic convergence; can diverge</td>
+</tr>
+<tr>
+<td>a polynomial (cubic EOS)</td>
+<td><code>np.roots(coeffs)</code></td>
+<td>all roots, no guess; then pick the physical one</td>
+</tr>
+</tbody>
+</table>
+<h3>Systems of nonlinear equations</h3>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Use</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>general</td>
+<td><code>optimize.fsolve(f, x0)</code> or <code>optimize.root(f, x0)</code></td>
+<td>Newton-type; supply <code>fprime=jac</code> if you have it</td>
+</tr>
+<tr>
+<td>possibly several solutions</td>
+<td>many initial guesses; reduce to one variable if you can</td>
+<td>a solver returns <em>a</em> root, not <em>the</em> root</td>
+</tr>
+<tr>
+<td>check</td>
+<td>residual near zero; analytic Jacobian matches finite differences</td>
+<td>physical bounds (concentrations ≥ 0, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>v</mi><mo>&#x0003E;</mo><mi>b</mi></mrow></math>)</td>
+</tr>
+</tbody>
+</table>
+<h2>Step 3: evaluate (step 6 of the protocol)</h2>
+<ul>
+<li><strong>Units.</strong> Every printed number has units.</li>
+<li><strong>Limiting cases.</strong> Constant <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub></mrow></math>, zero recycle, ideal gas, zero reaction: does the model reduce to the simple answer?</li>
+<li><strong>Conservation.</strong> A balance you did not use (an overall boundary, a redundant unit) must close.</li>
+<li><strong>Numerical convergence.</strong> Halve the step or tighten the tolerance; the answer must not change in the digits you report.</li>
+<li><strong>Sensitivity.</strong> Perturb each uncertain input by its uncertainty; which one matters?</li>
+<li><strong>Data.</strong> Compare with measurements or literature where they exist.</li>
+</ul></main></div>
+<footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>
+</body></html>

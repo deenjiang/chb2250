@@ -1,0 +1,1 @@
+Unit 2 uses Aspen Plus rather than Python. Notes for the Aspen classes will be posted here before the unit starts; the 3.11 workshop compares Aspen with the Python recycle model from [1.28](lessons/06-inert-purge.html).

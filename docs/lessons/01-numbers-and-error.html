@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Python, Jupyter, and numerical error · ChBE 2250</title>
+<meta name="claude:search" content="Course notes for ChBE 2250, Modeling and Simulation in Chemical Engineering, Spring 2027: Python lessons built around chemical engineering models, each with a downloadable Jupyter notebook. Covers numerical error, quadrature, linear material balances, recycle iteration, root finding, equations of state, and the adiabatic CSTR.">
+<link rel="stylesheet" href="../static/style.css">
+</head><body>
+<header class="bar"><a class="brand" href="../index.html">
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
+<a class="lab" href="https://lab.dev.vanderbilt.edu/jiang-lab/teaching/">Jiang Lab</a></header>
+<div class="wrap"><nav class="side"><ul class="top"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../primer.html">Python primer</a></li><li><a href="../reference.html">Method guide</a></li></ul>
+<p class="unit"><a href="../unit1.html">Unit 1. Algebraic models</a></p><ul>
+<li><a class="on" href="../lessons/01-numbers-and-error.html"><span class="d">1.12</span> Python, Jupyter, and numerical error</a></li>
+<li><a href="../lessons/02-quadrature.html"><span class="d">1.14</span> Heater duty and numerical integration</a></li>
+<li><a href="../lessons/03-linear-balances.html"><span class="d">1.19</span> Material balances as linear systems</a></li>
+<li><a href="../lessons/04-rank-and-specification.html"><span class="d">1.21</span> Under- and over-specified separation trains</a></li>
+<li><a href="../lessons/05-recycle-iteration.html"><span class="d">1.26</span> Recycle, tear streams, and iteration</a></li>
+<li><a href="../lessons/06-inert-purge.html"><span class="d">1.28</span> Inert buildup and purge</a></li>
+<li><a href="../lessons/07-root-finding.html"><span class="d">2.2</span> Real gases and root finding</a></li>
+<li><a href="../lessons/08-van-der-waals.html"><span class="d">2.4</span> Molar volume from the van der Waals equation</a></li>
+<li><a href="../lessons/09-adiabatic-cstr.html"><span class="d">2.9</span> The adiabatic CSTR and Newton's method in several variables</a></li>
+</ul>
+<p class="unit"><a href="../unit2.html">Unit 2. Aspen Plus</a></p><ul>
+</ul>
+<p class="unit"><a href="../unit3.html">Unit 3. Models meet data</a></p><ul>
+</ul>
+<p class="unit"><a href="../unit4.html">Unit 4. Dynamics and design</a></p><ul>
+</ul></nav>
+<main><div class="hero"><p class="kicker">UNIT 1 · T 1.12 · CLASS 1</p>
+<h1>Python, Jupyter, and numerical error</h1><dl class="mmc"><dt>Model</dt><dd>why model: the six-step protocol</dd><dt>Method</dt><dd>Python and Jupyter with Anaconda; floating-point, round-off, and truncation error</dd><dt>Check</dt><dd>the error of a finite difference has a best step size</dd></dl><p class="nb"><a class="btn" href="../notebooks/01-numbers-and-error.ipynb" download>Download notebook (.ipynb)</a></p></div><h2>Why we model</h2>
+<p>A chemical engineer is constantly asked questions that cannot be answered by building the plant first. How much steam does this heater need? What purge fraction keeps the inert below 5%? Will this reactor run away? A <strong>model</strong> is a set of equations that answers such a question, and a <strong>simulation</strong> is the act of solving those equations, usually on a computer.</p>
+<p>Every model in this course is built with the same six steps. You will use them in class, in every homework (as the headings of your <em>model card</em> notebook), and on the exams.</p>
+<blockquote class="call protocol"><p><strong>Protocol: the six steps</strong></p>
+<ol>
+<li><strong>Phenomenon and question.</strong> What is happening physically, and what must the model predict?</li>
+<li><strong>System boundary.</strong> Choose the control volume and list what crosses it.</li>
+<li><strong>Balances.</strong> Write mass, species, and energy balances; count degrees of freedom.</li>
+<li><strong>Constitutive relations and assumptions.</strong> Add rate laws, equations of state, equilibrium relations; justify each simplification.</li>
+<li><strong>Solve.</strong> Identify the mathematical structure (linear system, nonlinear equation, integral, ODE, optimization) and choose a method.</li>
+<li><strong>Evaluate.</strong> Check units, limiting cases, conservation, sensitivity, and data. If a check fails, go back to step 2 or 4.</li>
+</ol>
+</blockquote>
+<p>Step 5 is where Python comes in. This page gets you running Python and then looks at the first thing every numerical method has to live with: <strong>the computer does not do exact arithmetic</strong>.</p>
+<h2>Python and Jupyter</h2>
+<p>We use the free <strong>Anaconda</strong> distribution (Python 3 with Jupyter, NumPy, SciPy, and Matplotlib). Follow the <a href="../start.html">Getting started</a> page to install it and open JupyterLab. A Jupyter notebook mixes text (like this) with code cells. Run a cell with <strong>Shift+Enter</strong>; the result appears below it.</p>
+<p>Python works as a calculator. The energy needed to heat 2.0 kg/s of water from 25 to 85 °C with <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub><mo>&#x0003D;</mo><mn>4.18</mn></mrow></math> kJ/(kg·K):</p>
+<div class="cell"><pre class="code"><span class="n">m</span> <span class="o">=</span> <span class="mf">2.0</span>        <span class="c1"># kg/s</span>
+<span class="n">cp</span> <span class="o">=</span> <span class="mf">4.18</span>      <span class="c1"># kJ/(kg K)</span>
+<span class="n">Q</span> <span class="o">=</span> <span class="n">m</span> <span class="o">*</span> <span class="n">cp</span> <span class="o">*</span> <span class="p">(</span><span class="mi">85</span> <span class="o">-</span> <span class="mi">25</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">Q</span><span class="p">,</span> <span class="s2">"kW"</span><span class="p">)</span>
+</pre><pre class="out">501.59999999999997 kW</pre></div>
+<p>Three habits start today. <strong>Name variables after the physics</strong> (<code>m</code>, <code>cp</code>, <code>Q</code>). <strong>Write the units in a comment</strong> where the variable is first defined. <strong>Print with units and a sensible number of digits</strong> using an f-string:</p>
+<div class="cell"><pre class="code"><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Heater duty Q = </span><span class="si">{</span><span class="n">Q</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> kW"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Steam needed  = </span><span class="si">{</span><span class="n">Q</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">2163.5</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2"> kg/s   (latent heat 2163.5 kJ/kg at 300 kPa)"</span><span class="p">)</span>
+</pre><pre class="out">Heater duty Q = 501.6 kW
+Steam needed  = 0.232 kg/s   (latent heat 2163.5 kJ/kg at 300 kPa)</pre></div>
+<p>The rest of the Python language you need is in the <a href="../primer.html">Python primer</a>. Work through it this week; it takes about two hours.</p>
+<h2>Numbers in a computer are not exact</h2>
+<p>Real numbers are stored as <strong>floating-point</strong> numbers: a sign, 53 binary digits of mantissa, and an exponent (IEEE 754 double precision). Most decimal fractions have no exact binary form, so they are rounded the moment you type them.</p>
+<div class="cell"><pre class="code"><span class="nb">print</span><span class="p">(</span><span class="mf">0.1</span> <span class="o">+</span> <span class="mf">0.2</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="mf">0.1</span> <span class="o">+</span> <span class="mf">0.2</span> <span class="o">==</span> <span class="mf">0.3</span><span class="p">)</span>
+</pre><pre class="out">0.30000000000000004
+False</pre></div>
+<p>The difference is tiny but real. The spacing between adjacent floating-point numbers near 1 is the <strong>machine epsilon</strong>:</p>
+<div class="cell"><pre class="code"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="n">eps</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">eps</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"machine epsilon = </span><span class="si">{</span><span class="n">eps</span><span class="si">:</span><span class="s2">.3e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">eps</span> <span class="o">&gt;</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span> <span class="o">+</span> <span class="n">eps</span> <span class="o">/</span> <span class="mi">2</span> <span class="o">&gt;</span> <span class="mf">1.0</span><span class="p">)</span>
+</pre><pre class="out">machine epsilon = 2.220e-16
+True False</pre></div>
+<p>So a double carries about 16 significant decimal digits. That sounds like plenty, and usually it is. Trouble comes from two places.</p>
+<blockquote>
+<p><strong>Pitfall: never test floats with <code>==</code>.</strong> Compare with a tolerance: <code>abs(a - b) &lt; 1e-12 * abs(b)</code>, or <code>np.isclose(a, b)</code>.</p>
+</blockquote>
+<div class="cell"><pre class="code"><span class="nb">print</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isclose</span><span class="p">(</span><span class="mf">0.1</span> <span class="o">+</span> <span class="mf">0.2</span><span class="p">,</span> <span class="mf">0.3</span><span class="p">))</span>
+</pre><pre class="out">True</pre></div>
+<h3>Round-off: subtracting nearly equal numbers</h3>
+<p>When two nearly equal numbers are subtracted, the leading digits cancel and only the rounded tail survives. This <strong>catastrophic cancellation</strong> is the main way round-off error grows. A classic case is <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>1</mn><mo>&#x02212;</mo><mi>cos</mi><mi>x</mi></mrow></math> for small <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>x</mi></mrow></math>, which mathematically equals <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>2</mn><msup><mi>sin</mi><mn>2</mn></msup><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo>&#x0002F;</mo><mn>2</mn><mo stretchy="false">&#x00029;</mo></mrow></math>:</p>
+<div class="cell"><pre class="code"><span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">[</span><span class="mf">1e-2</span><span class="p">,</span> <span class="mf">1e-5</span><span class="p">,</span> <span class="mf">1e-8</span><span class="p">]:</span>
+    <span class="n">naive</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+    <span class="n">stable</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">x</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span><span class="o">**</span><span class="mi">2</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"x = </span><span class="si">{</span><span class="n">x</span><span class="si">:</span><span class="s2">.0e</span><span class="si">}</span><span class="s2">   1-cos(x) = </span><span class="si">{</span><span class="n">naive</span><span class="si">:</span><span class="s2">.6e</span><span class="si">}</span><span class="s2">   2 sin^2(x/2) = </span><span class="si">{</span><span class="n">stable</span><span class="si">:</span><span class="s2">.6e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre><pre class="out">x = 1e-02   1-cos(x) = 4.999958e-05   2 sin^2(x/2) = 4.999958e-05
+x = 1e-05   1-cos(x) = 5.000000e-11   2 sin^2(x/2) = 5.000000e-11
+x = 1e-08   1-cos(x) = 0.000000e+00   2 sin^2(x/2) = 5.000000e-17</pre></div>
+<p>At <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>x</mi><mo>&#x0003D;</mo><msup><mn>10</mn><mrow><mo>&#x02212;</mo><mn>8</mn></mrow></msup></mrow></math> the naive formula returns zero: every significant digit cancelled. The remedy is algebra, not more digits: rewrite the formula so that it does not subtract nearly equal numbers.</p>
+<h3>Truncation: approximating calculus by arithmetic</h3>
+<p>Numerical methods replace limits by finite steps. The forward-difference derivative</p>
+<div class="m"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msup><mi>f</mi><mi>&#x02032;</mi></msup><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo><mo>&#x02248;</mo><mfrac><mrow><mi>f</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo>&#x0002B;</mo><mi>h</mi><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>f</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo></mrow><mrow><mi>h</mi></mrow></mfrac></mrow></math></div>
+
+<p>comes from a Taylor series cut off after the first-order term, so its <strong>truncation error</strong> is <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mstyle displaystyle="false" scriptlevel="0"><mfrac><mrow><mi>h</mi></mrow><mrow><mn>2</mn></mrow></mfrac></mstyle><msup><mi>f</mi><mi>&#x02033;</mi></msup><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0002B;</mo><mi>O</mi><mo stretchy="false">&#x00028;</mo><msup><mi>h</mi><mn>2</mn></msup><mo stretchy="false">&#x00029;</mo></mrow></math>, proportional to <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>h</mi></mrow></math>. Shrinking <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>h</mi></mrow></math> reduces truncation error, but the numerator subtracts nearly equal numbers, and the round-off error there grows like <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003F5;</mi><mo>&#x0002F;</mo><mi>h</mi></mrow></math>. The two errors trade off.</p>
+<p>Let us measure this on <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>f</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><msup><mi>e</mi><mi>x</mi></msup></mrow></math> at <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>x</mi><mo>&#x0003D;</mo><mn>1</mn></mrow></math>, where the exact derivative is <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>e</mi></mrow></math>:</p>
+<div class="cell"><pre class="code"><span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+
+<span class="n">f</span><span class="p">,</span> <span class="n">x0</span><span class="p">,</span> <span class="n">exact</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="mf">1.0</span><span class="p">)</span>
+<span class="n">h</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">logspace</span><span class="p">(</span><span class="o">-</span><span class="mi">16</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">161</span><span class="p">)</span>
+<span class="n">fwd</span> <span class="o">=</span> <span class="p">(</span><span class="n">f</span><span class="p">(</span><span class="n">x0</span> <span class="o">+</span> <span class="n">h</span><span class="p">)</span> <span class="o">-</span> <span class="n">f</span><span class="p">(</span><span class="n">x0</span><span class="p">))</span> <span class="o">/</span> <span class="n">h</span>
+<span class="n">ctr</span> <span class="o">=</span> <span class="p">(</span><span class="n">f</span><span class="p">(</span><span class="n">x0</span> <span class="o">+</span> <span class="n">h</span><span class="p">)</span> <span class="o">-</span> <span class="n">f</span><span class="p">(</span><span class="n">x0</span> <span class="o">-</span> <span class="n">h</span><span class="p">))</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">h</span><span class="p">)</span>
+
+<span class="n">plt</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="nb">abs</span><span class="p">(</span><span class="n">fwd</span> <span class="o">-</span> <span class="n">exact</span><span class="p">)</span> <span class="o">/</span> <span class="n">exact</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"forward difference, error ~ h"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="nb">abs</span><span class="p">(</span><span class="n">ctr</span> <span class="o">-</span> <span class="n">exact</span><span class="p">)</span> <span class="o">/</span> <span class="n">exact</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"central difference, error ~ h²"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"step size h"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"relative error"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre><figure class="plot">
+
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="420.79957pt" height="262.691141pt" viewBox="0 0 420.79957 262.691141" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-19T21:06:36.568823</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 262.691141 
+L 420.79957 262.691141 
+L 420.79957 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 56.47957 217.872 
+L 413.59957 217.872 
+L 413.59957 7.2 
+L 56.47957 7.2 
+z
+" style="fill: #ffffff"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <path d="M 72.712298 217.872 
+L 72.712298 7.2 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_2">
+      <defs>
+       <path id="mda700c014a" d="M 0 0 
+L 0 3.5 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#mda700c014a" x="72.712298" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <!-- $\mathdefault{10^{-16}}$ -->
+      <g transform="translate(60.282298 235.52825)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">6</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_3">
+      <path d="M 113.294116 217.872 
+L 113.294116 7.2 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#mda700c014a" x="113.294116" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <!-- $\mathdefault{10^{-14}}$ -->
+      <g transform="translate(100.754116 235.52825)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">4</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_5">
+      <path d="M 153.875934 217.872 
+L 153.875934 7.2 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#mda700c014a" x="153.875934" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <!-- $\mathdefault{10^{-12}}$ -->
+      <g transform="translate(141.500934 235.52825)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_7">
+      <path d="M 194.457752 217.872 
+L 194.457752 7.2 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_8">
+      <g>
+       <use xlink:href="#mda700c014a" x="194.457752" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <!-- $\mathdefault{10^{-10}}$ -->
+      <g transform="translate(181.972752 235.52825)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">0</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_9">
+      <path d="M 235.03957 217.872 
+L 235.03957 7.2 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_10">
+      <g>
+       <use xlink:href="#mda700c014a" x="235.03957" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <!-- $\mathdefault{10^{-8}}$ -->
+      <g transform="translate(224.14957 235.52825)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">8</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_11">
+      <path d="M 275.621388 217.872 
+L 275.621388 7.2 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_12">
+      <g>
+       <use xlink:href="#mda700c014a" x="275.621388" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_6">
+      <!-- $\mathdefault{10^{-6}}$ -->
+      <g transform="translate(264.731388 235.52825)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">6</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_13">
+      <path d="M 316.203207 217.872 
+L 316.203207 7.2 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_14">
+      <g>
+       <use xlink:href="#mda700c014a" x="316.203207" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <!-- $\mathdefault{10^{-4}}$ -->
+      <g transform="translate(305.258207 235.52825)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">4</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_8">
+     <g id="line2d_15">
+      <path d="M 356.785025 217.872 
+L 356.785025 7.2 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_16">
+      <g>
+       <use xlink:href="#mda700c014a" x="356.785025" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_8">
+      <!-- $\mathdefault{10^{-2}}$ -->
+      <g transform="translate(345.950025 235.52825)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_9">
+     <g id="line2d_17">
+      <path d="M 397.366843 217.872 
+L 397.366843 7.2 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_18">
+      <g>
+       <use xlink:href="#mda700c014a" x="397.366843" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_9">
+      <!-- $\mathdefault{10^{0}}$ -->
+      <g transform="translate(389.006843 235.52825)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">0</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="text_10">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="235.03957" y="252.83782" transform="rotate(-0 235.03957 252.83782)">step size h</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_19">
+      <path d="M 56.47957 209.363885 
+L 413.59957 209.363885 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_20">
+      <defs>
+       <path id="m22823cc156" d="M 0 0 
+L -3.5 0 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#m22823cc156" x="56.47957" y="209.363885" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_11">
+      <!-- $\mathdefault{10^{-12}}$ -->
+      <g transform="translate(24.72957 214.69201)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_21">
+      <path d="M 56.47957 177.799531 
+L 413.59957 177.799531 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_22">
+      <g>
+       <use xlink:href="#m22823cc156" x="56.47957" y="177.799531" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_12">
+      <!-- $\mathdefault{10^{-10}}$ -->
+      <g transform="translate(24.50957 183.127656)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">0</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_23">
+      <path d="M 56.47957 146.235177 
+L 413.59957 146.235177 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_24">
+      <g>
+       <use xlink:href="#m22823cc156" x="56.47957" y="146.235177" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_13">
+      <!-- $\mathdefault{10^{-8}}$ -->
+      <g transform="translate(27.69957 151.563302)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">8</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_25">
+      <path d="M 56.47957 114.670823 
+L 413.59957 114.670823 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_26">
+      <g>
+       <use xlink:href="#m22823cc156" x="56.47957" y="114.670823" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_14">
+      <!-- $\mathdefault{10^{-6}}$ -->
+      <g transform="translate(27.69957 119.998948)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">6</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_27">
+      <path d="M 56.47957 83.106469 
+L 413.59957 83.106469 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_28">
+      <g>
+       <use xlink:href="#m22823cc156" x="56.47957" y="83.106469" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_15">
+      <!-- $\mathdefault{10^{-4}}$ -->
+      <g transform="translate(27.58957 88.434594)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">4</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_29">
+      <path d="M 56.47957 51.542115 
+L 413.59957 51.542115 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_30">
+      <g>
+       <use xlink:href="#m22823cc156" x="56.47957" y="51.542115" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_16">
+      <!-- $\mathdefault{10^{-2}}$ -->
+      <g transform="translate(27.80957 56.87024)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_7">
+     <g id="line2d_31">
+      <path d="M 56.47957 19.977761 
+L 413.59957 19.977761 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_32">
+      <g>
+       <use xlink:href="#m22823cc156" x="56.47957" y="19.977761" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_17">
+      <!-- $\mathdefault{10^{0}}$ -->
+      <g transform="translate(32.75957 25.305886)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">0</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="text_18">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="17.85625" y="112.536" transform="rotate(-90 17.85625 112.536)">relative error</text>
+    </g>
+   </g>
+   <g id="line2d_33">
+    <path d="M 72.712298 19.977761 
+L 74.741388 16.776 
+L 76.770479 19.568 
+L 78.79957 23.062499 
+L 80.828661 28.211999 
+L 82.857752 43.306949 
+L 84.886843 30.018075 
+L 86.915934 46.108634 
+L 88.945025 42.819004 
+L 90.974116 29.931923 
+L 93.003207 33.279745 
+L 95.032298 42.362452 
+L 97.061388 43.831019 
+L 99.090479 47.728123 
+L 101.11957 45.425236 
+L 103.148661 47.358328 
+L 105.177752 45.012648 
+L 107.206843 41.528769 
+L 109.235934 48.286035 
+L 111.265025 53.250267 
+L 113.294116 58.865944 
+L 115.323207 50.173921 
+L 117.352298 81.803368 
+L 119.381388 53.871127 
+L 121.410479 64.081683 
+L 123.43957 59.995957 
+L 125.468661 65.509634 
+L 127.497752 69.542302 
+L 129.526843 71.478711 
+L 131.555934 64.000997 
+L 133.585025 79.562723 
+L 135.614116 71.675754 
+L 137.643207 67.971734 
+L 141.701388 74.594053 
+L 143.730479 78.825784 
+L 145.75957 85.357998 
+L 147.788661 85.396226 
+L 149.817752 77.358528 
+L 151.846843 93.664963 
+L 153.875934 79.92628 
+L 155.905025 80.76637 
+L 157.934116 84.202577 
+L 159.963207 104.54173 
+L 161.992298 88.733195 
+L 164.021388 90.969708 
+L 166.050479 98.838629 
+L 168.07957 92.289491 
+L 170.108661 92.838416 
+L 172.137752 115.696641 
+L 174.166843 97.635932 
+L 176.195934 109.738224 
+L 178.225025 107.71988 
+L 180.254116 105.512257 
+L 182.283207 111.777771 
+L 184.312298 116.60616 
+L 186.341388 109.149684 
+L 188.370479 106.813106 
+L 190.39957 115.615855 
+L 192.428661 113.445626 
+L 194.457752 118.531223 
+L 196.486843 118.872898 
+L 198.515934 122.157386 
+L 200.545025 123.170355 
+L 202.574116 124.914317 
+L 204.603207 123.414263 
+L 206.632298 124.914428 
+L 208.661388 125.263987 
+L 210.690479 130.846058 
+L 212.71957 137.029665 
+L 214.748661 132.046438 
+L 216.777752 140.646064 
+L 218.806843 139.6303 
+L 220.835934 137.057479 
+L 222.865025 137.494246 
+L 224.894116 141.170431 
+L 226.923207 140.872964 
+L 228.952298 143.466626 
+L 230.981388 142.700191 
+L 233.010479 154.894874 
+L 235.03957 155.934422 
+L 237.068661 146.497402 
+L 239.097752 143.446942 
+L 241.126843 144.133385 
+L 243.155934 142.892558 
+L 245.185025 143.353248 
+L 247.214116 142.297642 
+L 249.243207 139.326773 
+L 251.272298 138.202153 
+L 253.301388 136.759483 
+L 255.330479 135.003504 
+L 263.446843 128.857969 
+L 277.650479 117.844107 
+L 373.017752 43.522366 
+L 383.163207 35.312689 
+L 389.250479 30.101288 
+L 393.308661 26.365726 
+L 397.366843 22.24574 
+L 397.366843 22.24574 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_34">
+    <path d="M 72.712298 19.977761 
+L 74.741388 28.282577 
+L 76.770479 43.831019 
+L 78.79957 30.105115 
+L 80.828661 45.425236 
+L 82.857752 43.306949 
+L 84.886843 45.012648 
+L 86.915934 46.108634 
+L 88.945025 42.819004 
+L 90.974116 33.898817 
+L 93.003207 39.04603 
+L 95.032298 44.805248 
+L 97.061388 46.543173 
+L 99.090479 47.728123 
+L 101.11957 45.425236 
+L 103.148661 47.358328 
+L 105.177752 55.756882 
+L 107.206843 51.206008 
+L 109.235934 48.286035 
+L 111.265025 53.250267 
+L 113.294116 58.865944 
+L 115.323207 55.369948 
+L 117.352298 81.803368 
+L 119.381388 59.737031 
+L 121.410479 63.904316 
+L 123.43957 59.995957 
+L 125.468661 65.509634 
+L 127.497752 67.998592 
+L 129.526843 71.478711 
+L 131.555934 70.876128 
+L 133.585025 79.562723 
+L 135.614116 81.922985 
+L 137.643207 73.700207 
+L 139.672298 79.9118 
+L 141.701388 93.791281 
+L 143.730479 85.398789 
+L 145.75957 85.357998 
+L 147.788661 83.724025 
+L 149.817752 82.980667 
+L 151.846843 93.664963 
+L 153.875934 84.866464 
+L 155.905025 98.283327 
+L 157.934116 90.565352 
+L 159.963207 104.54173 
+L 161.992298 97.941014 
+L 164.021388 102.48161 
+L 166.050479 98.838629 
+L 168.07957 98.963194 
+L 170.108661 98.094614 
+L 172.137752 115.696641 
+L 174.166843 105.454525 
+L 176.195934 109.738224 
+L 178.225025 108.678665 
+L 180.254116 123.170355 
+L 182.283207 111.777771 
+L 184.312298 116.60616 
+L 186.341388 126.198991 
+L 188.370479 111.814135 
+L 190.39957 115.615855 
+L 192.428661 126.923099 
+L 194.457752 124.241915 
+L 196.486843 129.978459 
+L 198.515934 122.157386 
+L 200.545025 123.170355 
+L 202.574116 124.914317 
+L 204.603207 123.414263 
+L 206.632298 141.774323 
+L 208.661388 135.174254 
+L 210.690479 130.846058 
+L 212.71957 137.029665 
+L 214.748661 155.934422 
+L 216.777752 140.646064 
+L 218.806843 139.6303 
+L 220.835934 154.991357 
+L 222.865025 153.880984 
+L 224.894116 141.170431 
+L 226.923207 159.974552 
+L 228.952298 143.466626 
+L 230.981388 152.862448 
+L 233.010479 154.894874 
+L 235.03957 155.934422 
+L 239.097752 151.392759 
+L 241.126843 160.184009 
+L 243.155934 187.158078 
+L 245.185025 170.940199 
+L 247.214116 164.416855 
+L 249.243207 160.106637 
+L 251.272298 179.21787 
+L 253.301388 171.296399 
+L 255.330479 188.318203 
+L 257.35957 166.231697 
+L 259.388661 167.612581 
+L 261.417752 166.936555 
+L 263.446843 187.158121 
+L 265.475934 191.412695 
+L 267.505025 178.592159 
+L 269.534116 189.696053 
+L 271.563207 179.217884 
+L 273.592298 182.516312 
+L 275.621388 181.28566 
+L 277.650479 183.543437 
+L 279.67957 186.113855 
+L 281.708661 183.373139 
+L 283.737752 196.034591 
+L 285.766843 192.270218 
+L 287.795934 191.51803 
+L 289.825025 207.410891 
+L 291.854116 194.066791 
+L 293.883207 208.296 
+L 295.912298 188.318151 
+L 297.941388 186.495916 
+L 299.970479 182.890321 
+L 301.99957 180.627542 
+L 304.028661 177.558767 
+L 306.057752 174.175484 
+L 310.115934 167.986685 
+L 348.668661 108.013126 
+L 393.308661 38.435184 
+L 397.366843 31.916393 
+L 397.366843 31.916393 
+" clip-path="url(#p2bc877c484)" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 56.47957 217.872 
+L 56.47957 7.2 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 56.47957 217.872 
+L 413.59957 217.872 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="legend_1">
+    <g id="patch_5">
+     <path d="M 143.363164 53.619141 
+L 326.715977 53.619141 
+Q 328.915977 53.619141 328.915977 51.419141 
+L 328.915977 14.9 
+Q 328.915977 12.7 326.715977 12.7 
+L 143.363164 12.7 
+Q 141.163164 12.7 141.163164 14.9 
+L 141.163164 51.419141 
+Q 141.163164 53.619141 143.363164 53.619141 
+z
+" style="fill: #ffffff; opacity: 0.8; stroke: #cccccc; stroke-linejoin: miter"/>
+    </g>
+    <g id="line2d_35">
+     <path d="M 145.563164 23.90625 
+L 156.563164 23.90625 
+L 167.563164 23.90625 
+" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+    </g>
+    <g id="text_19">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="176.363164" y="27.75625" transform="rotate(-0 176.363164 27.75625)">forward difference, error ~ h</text>
+    </g>
+    <g id="line2d_36">
+     <path d="M 145.563164 42.71582 
+L 156.563164 42.71582 
+L 167.563164 42.71582 
+" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+    </g>
+    <g id="text_20">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="176.363164" y="46.56582" transform="rotate(-0 176.363164 46.56582)">central difference, error ~ h²</text>
+    </g>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p2bc877c484">
+   <rect x="56.47957" y="7.2" width="357.12" height="210.672"/>
+  </clipPath>
+ </defs>
+</svg>
+</figure></div>
+<p>Read the plot from right to left. At large <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>h</mi></mrow></math> the error falls along a straight line: slope 1 for the forward difference and slope 2 for the central difference. That slope is the <strong>order</strong> of the method. Below an optimum step the error rises again with slope −1 because round-off takes over. The best forward-difference step is near <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msqrt><mrow><mi>&#x003F5;</mi></mrow></msqrt><mo>&#x02248;</mo><msup><mn>10</mn><mrow><mo>&#x02212;</mo><mn>8</mn></mrow></msup></mrow></math>; the best central-difference step is near <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msup><mi>&#x003F5;</mi><mrow><mn>1</mn><mo>&#x0002F;</mo><mn>3</mn></mrow></msup><mo>&#x02248;</mo><msup><mn>10</mn><mrow><mo>&#x02212;</mo><mn>5</mn></mrow></msup></mrow></math>.</p>
+<blockquote class="call check"><p><strong>Check:</strong> on a log-log plot of error versus step size, the slope of the straight part is the order of the method. If you see a different slope, either the method or your code is not what you think it is. We will use this check all semester.</p>
+</blockquote>
+<h2>Summary</h2>
+<ul>
+<li>A model answers a question; the six-step protocol keeps you honest about what goes into it and whether its answer can be trusted.</li>
+<li>Floating-point numbers carry about 16 significant digits; machine epsilon is about <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>2.2</mn><mo>&#x000D7;</mo><msup><mn>10</mn><mrow><mo>&#x02212;</mo><mn>16</mn></mrow></msup></mrow></math>.</li>
+<li><strong>Round-off error</strong> comes from finite precision and grows when nearly equal numbers are subtracted.</li>
+<li><strong>Truncation error</strong> comes from replacing calculus by finite steps and shrinks like <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msup><mi>h</mi><mi>p</mi></msup></mrow></math> for a method of order <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi></mrow></math>.</li>
+<li>Total error is smallest at an intermediate step size, and the error-versus-step log-log plot is the standard way to verify a method.</li>
+</ul>
+<blockquote class="call try"><p><strong>Try it</strong></p>
+<ol>
+<li>Compute <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x0002B;</mo><mi>x</mi><msup><mo stretchy="false">&#x00029;</mo><mrow><mn>1</mn><mo>&#x0002F;</mo><mi>x</mi></mrow></msup></mrow></math> for <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>x</mi><mo>&#x0003D;</mo><msup><mn>10</mn><mrow><mo>&#x02212;</mo><mn>1</mn></mrow></msup><mo>&#x0002C;</mo><msup><mn>10</mn><mrow><mo>&#x02212;</mo><mn>2</mn></mrow></msup><mo>&#x0002C;</mo><mo>&#x02026;</mo><mo>&#x0002C;</mo><msup><mn>10</mn><mrow><mo>&#x02212;</mo><mn>17</mn></mrow></msup></mrow></math>. It should approach <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>e</mi></mrow></math>. Where does it stop approaching, and why?</li>
+<li>The quadratic formula <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>x</mi><mo>&#x0003D;</mo><mo stretchy="false">&#x00028;</mo><mo>&#x02212;</mo><mi>b</mi><mo>&#x0002B;</mo><msqrt><mrow><msup><mi>b</mi><mn>2</mn></msup><mo>&#x02212;</mo><mn>4</mn><mi>a</mi><mi>c</mi></mrow></msqrt><mo stretchy="false">&#x00029;</mo><mo>&#x0002F;</mo><mn>2</mn><mi>a</mi></mrow></math> loses accuracy when <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msup><mi>b</mi><mn>2</mn></msup><mo>&#x0226B;</mo><mn>4</mn><mi>a</mi><mi>c</mi></mrow></math>. Show this for <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>a</mi><mo>&#x0003D;</mo><mn>1</mn></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>b</mi><mo>&#x0003D;</mo><msup><mn>10</mn><mn>8</mn></msup></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>c</mi><mo>&#x0003D;</mo><mn>1</mn></mrow></math>, then fix it using <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>x</mi><mn>1</mn></msub><msub><mi>x</mi><mn>2</mn></msub><mo>&#x0003D;</mo><mi>c</mi><mo>&#x0002F;</mo><mi>a</mi></mrow></math>.</li>
+<li>Repeat the derivative experiment for <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>f</mi><mo stretchy="false">&#x00028;</mo><mi>x</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>sin</mi><mi>x</mi></mrow></math> at <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>x</mi><mo>&#x0003D;</mo><mn>1</mn></mrow></math>. Measure the slopes of the two straight portions.</li>
+</ol>
+</blockquote><nav class="pn"><span></span><a href="02-quadrature.html">1.14 Heater duty and numerical integration →</a></nav></main></div>
+<footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>
+</body></html>

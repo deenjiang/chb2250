@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heater duty and numerical integration · ChBE 2250</title>
+<meta name="claude:search" content="Course notes for ChBE 2250, Modeling and Simulation in Chemical Engineering, Spring 2027: Python lessons built around chemical engineering models, each with a downloadable Jupyter notebook. Covers numerical error, quadrature, linear material balances, recycle iteration, root finding, equations of state, and the adiabatic CSTR.">
+<link rel="stylesheet" href="../static/style.css">
+</head><body>
+<header class="bar"><a class="brand" href="../index.html">
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
+<a class="lab" href="https://lab.dev.vanderbilt.edu/jiang-lab/teaching/">Jiang Lab</a></header>
+<div class="wrap"><nav class="side"><ul class="top"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../primer.html">Python primer</a></li><li><a href="../reference.html">Method guide</a></li></ul>
+<p class="unit"><a href="../unit1.html">Unit 1. Algebraic models</a></p><ul>
+<li><a href="../lessons/01-numbers-and-error.html"><span class="d">1.12</span> Python, Jupyter, and numerical error</a></li>
+<li><a class="on" href="../lessons/02-quadrature.html"><span class="d">1.14</span> Heater duty and numerical integration</a></li>
+<li><a href="../lessons/03-linear-balances.html"><span class="d">1.19</span> Material balances as linear systems</a></li>
+<li><a href="../lessons/04-rank-and-specification.html"><span class="d">1.21</span> Under- and over-specified separation trains</a></li>
+<li><a href="../lessons/05-recycle-iteration.html"><span class="d">1.26</span> Recycle, tear streams, and iteration</a></li>
+<li><a href="../lessons/06-inert-purge.html"><span class="d">1.28</span> Inert buildup and purge</a></li>
+<li><a href="../lessons/07-root-finding.html"><span class="d">2.2</span> Real gases and root finding</a></li>
+<li><a href="../lessons/08-van-der-waals.html"><span class="d">2.4</span> Molar volume from the van der Waals equation</a></li>
+<li><a href="../lessons/09-adiabatic-cstr.html"><span class="d">2.9</span> The adiabatic CSTR and Newton's method in several variables</a></li>
+</ul>
+<p class="unit"><a href="../unit2.html">Unit 2. Aspen Plus</a></p><ul>
+</ul>
+<p class="unit"><a href="../unit3.html">Unit 3. Models meet data</a></p><ul>
+</ul>
+<p class="unit"><a href="../unit4.html">Unit 4. Dynamics and design</a></p><ul>
+</ul></nav>
+<main><div class="hero"><p class="kicker">UNIT 1 · R 1.14 · CLASS 2</p>
+<h1>Heater duty and numerical integration</h1><dl class="mmc"><dt>Model</dt><dd>heater energy balance with temperature-dependent heat capacity</dd><dt>Method</dt><dd>trapezoidal and Simpson's rules, error order</dd><dt>Check</dt><dd>constant-heat-capacity limit; step-size convergence</dd></dl><p class="nb"><a class="btn" href="../notebooks/02-quadrature.ipynb" download>Download notebook (.ipynb)</a></p></div><h2>The model</h2>
+<blockquote class="call model"><p><strong>Model: a gas heater</strong></p>
+<p><strong>Phenomenon and question.</strong> A stream of 10 mol/s of CO₂ is heated from 300 K to 1000 K in a heat exchanger. What heat duty <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mover><mi>Q</mi><mo>&#x002D9;</mo></mover></mrow></math> is required?</p>
+<p><strong>Boundary.</strong> The CO₂ side of the exchanger, inlet to outlet. Heat crosses the wall; no work; one stream in, one out.</p>
+<p><strong>Balance.</strong> Steady-state open-system energy balance, with kinetic and potential energy changes neglected:
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mover><mi>Q</mi><mo>&#x002D9;</mo></mover><mo>&#x0003D;</mo><mover><mi>n</mi><mo>&#x002D9;</mo></mover><mspace width="0.167em" /><mo stretchy="false">&#x00028;</mo><msub><mi>h</mi><mrow><mi>o</mi><mi>u</mi><mi>t</mi></mrow></msub><mo>&#x02212;</mo><msub><mi>h</mi><mrow><mi>i</mi><mi>n</mi></mrow></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mover><mi>n</mi><mo>&#x002D9;</mo></mover><msubsup><mo>&#x0222B;</mo><mrow><msub><mi>T</mi><mrow><mi>i</mi><mi>n</mi></mrow></msub></mrow><mrow><msub><mi>T</mi><mrow><mi>o</mi><mi>u</mi><mi>t</mi></mrow></msub></mrow></msubsup><msub><mi>c</mi><mi>p</mi></msub><mo stretchy="false">&#x00028;</mo><mi>T</mi><mo stretchy="false">&#x00029;</mo><mspace width="0.167em" /><mi>d</mi><mi>T</mi></mrow></math></p>
+<p><strong>Constitutive relation.</strong> Ideal-gas heat capacity from the NIST Shomate equation (valid 298–1200 K), with <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>t</mi><mo>&#x0003D;</mo><mi>T</mi><mo>&#x0002F;</mo><mn>1000</mn></mrow></math>:
+<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub><mo>&#x0003D;</mo><mi>A</mi><mo>&#x0002B;</mo><mi>B</mi><mi>t</mi><mo>&#x0002B;</mo><mi>C</mi><msup><mi>t</mi><mn>2</mn></msup><mo>&#x0002B;</mo><mi>D</mi><msup><mi>t</mi><mn>3</mn></msup><mo>&#x0002B;</mo><mi>E</mi><mo>&#x0002F;</mo><msup><mi>t</mi><mn>2</mn></msup></mrow></math> in J/(mol·K).</p>
+</blockquote>
+<p>Over 700 K the heat capacity of CO₂ rises by almost 50%, so treating <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub></mrow></math> as a constant is an assumption we must check. The balance has turned into an integral. Today's method: how to compute an integral from function values.</p>
+<div class="cell"><pre class="code"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+
+<span class="c1"># NIST Shomate coefficients for CO2(g), 298-1200 K</span>
+<span class="n">A</span><span class="p">,</span> <span class="n">B</span><span class="p">,</span> <span class="n">C</span><span class="p">,</span> <span class="n">D</span><span class="p">,</span> <span class="n">E</span> <span class="o">=</span> <span class="mf">24.99735</span><span class="p">,</span> <span class="mf">55.18696</span><span class="p">,</span> <span class="o">-</span><span class="mf">33.69137</span><span class="p">,</span> <span class="mf">7.948387</span><span class="p">,</span> <span class="o">-</span><span class="mf">0.136638</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">cp</span><span class="p">(</span><span class="n">T</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Ideal-gas heat capacity of CO2, J/(mol K); T in K."""</span>
+    <span class="n">t</span> <span class="o">=</span> <span class="n">T</span> <span class="o">/</span> <span class="mi">1000</span>
+    <span class="k">return</span> <span class="n">A</span> <span class="o">+</span> <span class="n">B</span><span class="o">*</span><span class="n">t</span> <span class="o">+</span> <span class="n">C</span><span class="o">*</span><span class="n">t</span><span class="o">**</span><span class="mi">2</span> <span class="o">+</span> <span class="n">D</span><span class="o">*</span><span class="n">t</span><span class="o">**</span><span class="mi">3</span> <span class="o">+</span> <span class="n">E</span><span class="o">/</span><span class="n">t</span><span class="o">**</span><span class="mi">2</span>
+
+<span class="n">n_dot</span> <span class="o">=</span> <span class="mf">10.0</span>             <span class="c1"># mol/s</span>
+<span class="n">T_in</span><span class="p">,</span> <span class="n">T_out</span> <span class="o">=</span> <span class="mf">300.0</span><span class="p">,</span> <span class="mf">1000.0</span>   <span class="c1"># K</span>
+
+<span class="n">T</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="n">T_in</span><span class="p">,</span> <span class="n">T_out</span><span class="p">,</span> <span class="mi">200</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span><span class="n">T</span><span class="p">,</span> <span class="n">cp</span><span class="p">(</span><span class="n">T</span><span class="p">))</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"T (K)"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"$c_p$ (J mol$^{-1}$ K$^{-1}$)"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">title</span><span class="p">(</span><span class="s2">"CO$_2$ heat capacity"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre><figure class="plot">
+
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="420.074687pt" height="281.478641pt" viewBox="0 0 420.074687 281.478641" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-19T21:06:38.015729</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 281.478641 
+L 420.074687 281.478641 
+L 420.074687 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 55.754688 236.6595 
+L 412.874688 236.6595 
+L 412.874688 25.9875 
+L 55.754688 25.9875 
+z
+" style="fill: #ffffff"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <path d="M 71.987415 236.6595 
+L 71.987415 25.9875 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_2">
+      <defs>
+       <path id="mcb132d1f0a" d="M 0 0 
+L 0 3.5 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#mcb132d1f0a" x="71.987415" y="236.6595" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="71.987415" y="254.31575" transform="rotate(-0 71.987415 254.31575)">300</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_3">
+      <path d="M 118.366636 236.6595 
+L 118.366636 25.9875 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#mcb132d1f0a" x="118.366636" y="236.6595" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="118.366636" y="254.31575" transform="rotate(-0 118.366636 254.31575)">400</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_5">
+      <path d="M 164.745856 236.6595 
+L 164.745856 25.9875 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#mcb132d1f0a" x="164.745856" y="236.6595" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="164.745856" y="254.31575" transform="rotate(-0 164.745856 254.31575)">500</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_7">
+      <path d="M 211.125077 236.6595 
+L 211.125077 25.9875 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_8">
+      <g>
+       <use xlink:href="#mcb132d1f0a" x="211.125077" y="236.6595" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="211.125077" y="254.31575" transform="rotate(-0 211.125077 254.31575)">600</text>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_9">
+      <path d="M 257.504298 236.6595 
+L 257.504298 25.9875 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_10">
+      <g>
+       <use xlink:href="#mcb132d1f0a" x="257.504298" y="236.6595" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="257.504298" y="254.31575" transform="rotate(-0 257.504298 254.31575)">700</text>
+     </g>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_11">
+      <path d="M 303.883519 236.6595 
+L 303.883519 25.9875 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_12">
+      <g>
+       <use xlink:href="#mcb132d1f0a" x="303.883519" y="236.6595" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_6">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="303.883519" y="254.31575" transform="rotate(-0 303.883519 254.31575)">800</text>
+     </g>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_13">
+      <path d="M 350.262739 236.6595 
+L 350.262739 25.9875 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_14">
+      <g>
+       <use xlink:href="#mcb132d1f0a" x="350.262739" y="236.6595" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="350.262739" y="254.31575" transform="rotate(-0 350.262739 254.31575)">900</text>
+     </g>
+    </g>
+    <g id="xtick_8">
+     <g id="line2d_15">
+      <path d="M 396.64196 236.6595 
+L 396.64196 25.9875 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_16">
+      <g>
+       <use xlink:href="#mcb132d1f0a" x="396.64196" y="236.6595" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_8">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="396.64196" y="254.31575" transform="rotate(-0 396.64196 254.31575)">1000</text>
+     </g>
+    </g>
+    <g id="text_9">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="234.314688" y="271.62532" transform="rotate(-0 234.314688 271.62532)">T (K)</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_17">
+      <path d="M 55.754688 223.918463 
+L 412.874688 223.918463 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_18">
+      <defs>
+       <path id="m56d67bd047" d="M 0 0 
+L -3.5 0 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#m56d67bd047" x="55.754688" y="223.918463" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_10">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="48.754688" y="229.246588" transform="rotate(-0 48.754688 229.246588)">37.5</text>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_19">
+      <path d="M 55.754688 195.897272 
+L 412.874688 195.897272 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_20">
+      <g>
+       <use xlink:href="#m56d67bd047" x="55.754688" y="195.897272" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_11">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="48.754688" y="201.225397" transform="rotate(-0 48.754688 201.225397)">40.0</text>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_21">
+      <path d="M 55.754688 167.87608 
+L 412.874688 167.87608 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_22">
+      <g>
+       <use xlink:href="#m56d67bd047" x="55.754688" y="167.87608" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_12">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="48.754688" y="173.204205" transform="rotate(-0 48.754688 173.204205)">42.5</text>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_23">
+      <path d="M 55.754688 139.854889 
+L 412.874688 139.854889 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_24">
+      <g>
+       <use xlink:href="#m56d67bd047" x="55.754688" y="139.854889" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_13">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="48.754688" y="145.183014" transform="rotate(-0 48.754688 145.183014)">45.0</text>
+     </g>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_25">
+      <path d="M 55.754688 111.833697 
+L 412.874688 111.833697 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_26">
+      <g>
+       <use xlink:href="#m56d67bd047" x="55.754688" y="111.833697" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_14">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="48.754688" y="117.161822" transform="rotate(-0 48.754688 117.161822)">47.5</text>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_27">
+      <path d="M 55.754688 83.812506 
+L 412.874688 83.812506 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_28">
+      <g>
+       <use xlink:href="#m56d67bd047" x="55.754688" y="83.812506" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_15">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="48.754688" y="89.140631" transform="rotate(-0 48.754688 89.140631)">50.0</text>
+     </g>
+    </g>
+    <g id="ytick_7">
+     <g id="line2d_29">
+      <path d="M 55.754688 55.791314 
+L 412.874688 55.791314 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_30">
+      <g>
+       <use xlink:href="#m56d67bd047" x="55.754688" y="55.791314" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_16">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="48.754688" y="61.119439" transform="rotate(-0 48.754688 61.119439)">52.5</text>
+     </g>
+    </g>
+    <g id="ytick_8">
+     <g id="line2d_31">
+      <path d="M 55.754688 27.770123 
+L 412.874688 27.770123 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_32">
+      <g>
+       <use xlink:href="#m56d67bd047" x="55.754688" y="27.770123" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_17">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="48.754688" y="33.098248" transform="rotate(-0 48.754688 33.098248)">55.0</text>
+     </g>
+    </g>
+    <g id="text_18">
+     <!-- $c_p$ (J mol$^{-1}$ K$^{-1}$) -->
+     <g transform="translate(17.85625 173.6735) rotate(-90)">
+      <text>
+       <tspan x="0" y="-0.846063" style="font-style: oblique; font-size: 11px; font-family: 'DejaVu Sans'">c</tspan>
+       <tspan x="6.047852" y="0.803932" style="font-style: oblique; font-size: 7.7px; font-family: 'DejaVu Sans'">p</tspan>
+       <tspan x="11.236328" y="-0.846063" style="font-size: 11px; font-family: 'Inter'"> </tspan>
+       <tspan x="14.330078" y="-0.846063" style="font-size: 11px; font-family: 'Inter'">(</tspan>
+       <tspan x="18.342285" y="-0.846063" style="font-size: 11px; font-family: 'Inter'">J</tspan>
+       <tspan x="24.621094" y="-0.846063" style="font-size: 11px; font-family: 'Inter'"> </tspan>
+       <tspan x="27.714844" y="-0.846063" style="font-size: 11px; font-family: 'Inter'">m</tspan>
+       <tspan x="37.350586" y="-0.846063" style="font-size: 11px; font-family: 'Inter'">o</tspan>
+       <tspan x="43.946289" y="-0.846063" style="font-size: 11px; font-family: 'Inter'">l</tspan>
+       <tspan x="58.367139" y="-0.846063" style="font-size: 11px; font-family: 'Inter'"> </tspan>
+       <tspan x="61.460889" y="-0.846063" style="font-size: 11px; font-family: 'Inter'">K</tspan>
+       <tspan x="80.608301" y="-0.846063" style="font-size: 11px; font-family: 'Inter'">)</tspan>
+       <tspan x="46.715625" y="-5.389063" style="font-size: 7.7px; font-family: 'DejaVu Sans'">−</tspan>
+       <tspan x="53.167383" y="-5.389063" style="font-size: 7.7px; font-family: 'DejaVu Sans'">1</tspan>
+       <tspan x="68.956787" y="-5.389063" style="font-size: 7.7px; font-family: 'DejaVu Sans'">−</tspan>
+       <tspan x="75.408545" y="-5.389063" style="font-size: 7.7px; font-family: 'DejaVu Sans'">1</tspan>
+      </text>
+     </g>
+    </g>
+   </g>
+   <g id="line2d_33">
+    <path d="M 71.987415 227.0835 
+L 78.513134 219.797787 
+L 85.038854 212.815957 
+L 91.564573 206.106311 
+L 99.721723 198.063074 
+L 107.878872 190.364264 
+L 116.036021 182.977325 
+L 124.193171 175.875887 
+L 132.35032 169.038273 
+L 142.138899 161.156155 
+L 151.927479 153.602088 
+L 161.716058 146.354466 
+L 171.504637 139.39501 
+L 181.293217 132.708002 
+L 191.081796 126.279709 
+L 200.870375 120.09796 
+L 210.658954 114.151821 
+L 222.078963 107.499218 
+L 233.498973 101.139351 
+L 244.918982 95.058935 
+L 256.338991 89.245604 
+L 267.759 83.687726 
+L 279.179009 78.374261 
+L 290.599018 73.294651 
+L 302.019027 68.438729 
+L 315.070466 63.150392 
+L 328.121905 58.127101 
+L 341.173344 53.354955 
+L 354.224783 48.820356 
+L 367.276222 44.509958 
+L 381.959091 39.912393 
+L 396.64196 35.5635 
+L 396.64196 35.5635 
+" clip-path="url(#p5b4847766c)" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 55.754688 236.6595 
+L 55.754688 25.9875 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 55.754688 236.6595 
+L 412.874688 236.6595 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="text_19">
+    <!-- CO$_2$ heat capacity -->
+    <g transform="translate(177.422688 19.9875)">
+     <text>
+      <tspan x="0" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">C</tspan>
+      <tspan x="9.633057" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">O</tspan>
+      <tspan x="26.077326" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'"> </tspan>
+      <tspan x="29.78631" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">h</tspan>
+      <tspan x="37.584193" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">e</tspan>
+      <tspan x="45.272608" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">a</tspan>
+      <tspan x="52.677698" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">t</tspan>
+      <tspan x="56.991968" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'"> </tspan>
+      <tspan x="60.700953" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">c</tspan>
+      <tspan x="68.234827" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">a</tspan>
+      <tspan x="75.639918" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">p</tspan>
+      <tspan x="83.714686" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">a</tspan>
+      <tspan x="91.119776" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">c</tspan>
+      <tspan x="98.653651" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">i</tspan>
+      <tspan x="101.847498" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">t</tspan>
+      <tspan x="106.161768" y="-0.09375" style="font-size: 13.2px; font-family: 'Inter'">y</tspan>
+      <tspan x="19.843186" y="1.886244" style="font-size: 9.24px; font-family: 'DejaVu Sans'">2</tspan>
+     </text>
+    </g>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p5b4847766c">
+   <rect x="55.754688" y="25.9875" width="357.12" height="210.672"/>
+  </clipPath>
+ </defs>
+</svg>
+</figure></div>
+<p>The Shomate polynomial can be integrated by hand, which gives us an exact answer to test methods against. In practice <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub></mrow></math> often comes as a table of measured values, and then numerical integration is the only option.</p>
+<div class="cell"><pre class="code"><span class="k">def</span><span class="w"> </span><span class="nf">H</span><span class="p">(</span><span class="n">T</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Exact integral of cp from 0 to T (antiderivative, J/mol), from the Shomate form."""</span>
+    <span class="n">t</span> <span class="o">=</span> <span class="n">T</span> <span class="o">/</span> <span class="mi">1000</span>
+    <span class="k">return</span> <span class="mi">1000</span> <span class="o">*</span> <span class="p">(</span><span class="n">A</span><span class="o">*</span><span class="n">t</span> <span class="o">+</span> <span class="n">B</span><span class="o">*</span><span class="n">t</span><span class="o">**</span><span class="mi">2</span><span class="o">/</span><span class="mi">2</span> <span class="o">+</span> <span class="n">C</span><span class="o">*</span><span class="n">t</span><span class="o">**</span><span class="mi">3</span><span class="o">/</span><span class="mi">3</span> <span class="o">+</span> <span class="n">D</span><span class="o">*</span><span class="n">t</span><span class="o">**</span><span class="mi">4</span><span class="o">/</span><span class="mi">4</span> <span class="o">-</span> <span class="n">E</span><span class="o">/</span><span class="n">t</span><span class="p">)</span>
+
+<span class="n">Q_exact</span> <span class="o">=</span> <span class="n">n_dot</span> <span class="o">*</span> <span class="p">(</span><span class="n">H</span><span class="p">(</span><span class="n">T_out</span><span class="p">)</span> <span class="o">-</span> <span class="n">H</span><span class="p">(</span><span class="n">T_in</span><span class="p">))</span> <span class="o">/</span> <span class="mi">1000</span>      <span class="c1"># kW</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Exact duty: </span><span class="si">{</span><span class="n">Q_exact</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2"> kW"</span><span class="p">)</span>
+</pre><pre class="out">Exact duty: 333.332 kW</pre></div>
+<h2>Method: Newton–Cotes quadrature</h2>
+<p>Divide <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo stretchy="false">[</mo><mi>a</mi><mo>&#x0002C;</mo><mi>b</mi><mo stretchy="false">]</mo></mrow></math> into <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>N</mi></mrow></math> panels of width <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>h</mi><mo>&#x0003D;</mo><mo stretchy="false">&#x00028;</mo><mi>b</mi><mo>&#x02212;</mo><mi>a</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0002F;</mo><mi>N</mi></mrow></math> and approximate <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>f</mi></mrow></math> on each panel by a simple polynomial.</p>
+<p><strong>Trapezoidal rule</strong> (a straight line on each panel):</p>
+<div class="m"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mo>&#x0222B;</mo><mi>a</mi><mi>b</mi></msubsup><mi>f</mi><mspace width="0.167em" /><mi>d</mi><mi>x</mi><mo>&#x02248;</mo><mi>h</mi><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><mstyle displaystyle="false" scriptlevel="0"><mfrac><mn>1</mn><mn>2</mn></mfrac></mstyle><msub><mi>f</mi><mn>0</mn></msub><mo>&#x0002B;</mo><msub><mi>f</mi><mn>1</mn></msub><mo>&#x0002B;</mo><msub><mi>f</mi><mn>2</mn></msub><mo>&#x0002B;</mo><mo>&#x022EF;</mo><mo>&#x0002B;</mo><msub><mi>f</mi><mrow><mi>N</mi><mo>&#x02212;</mo><mn>1</mn></mrow></msub><mo>&#x0002B;</mo><mstyle displaystyle="false" scriptlevel="0"><mfrac><mn>1</mn><mn>2</mn></mfrac></mstyle><msub><mi>f</mi><mi>N</mi></msub><mo stretchy="true" fence="true" form="postfix">]</mo></mrow><mo>&#x0002C;</mo><mspace width="2em" /><mtext>error</mtext><mo>&#x0003D;</mo><mo>&#x02212;</mo><mfrac><mrow><mo stretchy="false">&#x00028;</mo><mi>b</mi><mo>&#x02212;</mo><mi>a</mi><mo stretchy="false">&#x00029;</mo><msup><mi>h</mi><mn>2</mn></msup></mrow><mrow><mn>12</mn></mrow></mfrac><msup><mi>f</mi><mi>&#x02033;</mi></msup><mo stretchy="false">&#x00028;</mo><mi>&#x003BE;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+
+<p><strong>Simpson's rule</strong> (a parabola through each pair of panels, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>N</mi></mrow></math> even):</p>
+<div class="m"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msubsup><mo>&#x0222B;</mo><mi>a</mi><mi>b</mi></msubsup><mi>f</mi><mspace width="0.167em" /><mi>d</mi><mi>x</mi><mo>&#x02248;</mo><mfrac><mrow><mi>h</mi></mrow><mrow><mn>3</mn></mrow></mfrac><mrow><mo stretchy="true" fence="true" form="prefix">[</mo><msub><mi>f</mi><mn>0</mn></msub><mo>&#x0002B;</mo><mn>4</mn><msub><mi>f</mi><mn>1</mn></msub><mo>&#x0002B;</mo><mn>2</mn><msub><mi>f</mi><mn>2</mn></msub><mo>&#x0002B;</mo><mn>4</mn><msub><mi>f</mi><mn>3</mn></msub><mo>&#x0002B;</mo><mo>&#x022EF;</mo><mo>&#x0002B;</mo><mn>4</mn><msub><mi>f</mi><mrow><mi>N</mi><mo>&#x02212;</mo><mn>1</mn></mrow></msub><mo>&#x0002B;</mo><msub><mi>f</mi><mi>N</mi></msub><mo stretchy="true" fence="true" form="postfix">]</mo></mrow><mo>&#x0002C;</mo><mspace width="2em" /><mtext>error</mtext><mo>&#x0003D;</mo><mo>&#x02212;</mo><mfrac><mrow><mo stretchy="false">&#x00028;</mo><mi>b</mi><mo>&#x02212;</mo><mi>a</mi><mo stretchy="false">&#x00029;</mo><msup><mi>h</mi><mn>4</mn></msup></mrow><mrow><mn>180</mn></mrow></mfrac><msup><mi>f</mi><mrow><mo stretchy="false">&#x00028;</mo><mn>4</mn><mo stretchy="false">&#x00029;</mo></mrow></msup><mo stretchy="false">&#x00028;</mo><mi>&#x003BE;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></div>
+
+<p>The trapezoidal rule is <strong>second order</strong>: halve <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>h</mi></mrow></math> and the error drops by 4. Simpson's rule is <strong>fourth order</strong>: halve <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>h</mi></mrow></math> and the error drops by 16. Both are short enough to write ourselves, which is the best way to understand them.</p>
+<div class="cell"><pre class="code"><span class="k">def</span><span class="w"> </span><span class="nf">trapezoid</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">N</span><span class="p">):</span>
+    <span class="n">x</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">N</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">y</span> <span class="o">=</span> <span class="n">f</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+    <span class="n">h</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span> <span class="o">-</span> <span class="n">a</span><span class="p">)</span> <span class="o">/</span> <span class="n">N</span>
+    <span class="k">return</span> <span class="n">h</span> <span class="o">*</span> <span class="p">(</span><span class="mf">0.5</span><span class="o">*</span><span class="n">y</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">y</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">+</span> <span class="mf">0.5</span><span class="o">*</span><span class="n">y</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">simpson</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">N</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">N</span> <span class="o">%</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Simpson's rule needs an even number of panels"</span><span class="p">)</span>
+    <span class="n">x</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">N</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">y</span> <span class="o">=</span> <span class="n">f</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+    <span class="n">h</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span> <span class="o">-</span> <span class="n">a</span><span class="p">)</span> <span class="o">/</span> <span class="n">N</span>
+    <span class="k">return</span> <span class="n">h</span> <span class="o">/</span> <span class="mi">3</span> <span class="o">*</span> <span class="p">(</span><span class="n">y</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="mi">4</span><span class="o">*</span><span class="n">y</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="o">-</span><span class="mi">1</span><span class="p">:</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">+</span> <span class="mi">2</span><span class="o">*</span><span class="n">y</span><span class="p">[</span><span class="mi">2</span><span class="p">:</span><span class="o">-</span><span class="mi">1</span><span class="p">:</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">+</span> <span class="n">y</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+
+<span class="k">for</span> <span class="n">N</span> <span class="ow">in</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">16</span><span class="p">]:</span>
+    <span class="n">Qt</span> <span class="o">=</span> <span class="n">n_dot</span> <span class="o">*</span> <span class="n">trapezoid</span><span class="p">(</span><span class="n">cp</span><span class="p">,</span> <span class="n">T_in</span><span class="p">,</span> <span class="n">T_out</span><span class="p">,</span> <span class="n">N</span><span class="p">)</span> <span class="o">/</span> <span class="mi">1000</span>
+    <span class="n">Qs</span> <span class="o">=</span> <span class="n">n_dot</span> <span class="o">*</span> <span class="n">simpson</span><span class="p">(</span><span class="n">cp</span><span class="p">,</span> <span class="n">T_in</span><span class="p">,</span> <span class="n">T_out</span><span class="p">,</span> <span class="n">N</span><span class="p">)</span> <span class="o">/</span> <span class="mi">1000</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"N = </span><span class="si">{</span><span class="n">N</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2">   trapezoid </span><span class="si">{</span><span class="n">Qt</span><span class="si">:</span><span class="s2">9.4f</span><span class="si">}</span><span class="s2"> kW   Simpson </span><span class="si">{</span><span class="n">Qs</span><span class="si">:</span><span class="s2">9.4f</span><span class="si">}</span><span class="s2"> kW"</span><span class="p">)</span>
+</pre><pre class="out">N =   2   trapezoid  329.8920 kW   Simpson  333.0799 kW
+N =   4   trapezoid  332.4447 kW   Simpson  333.2957 kW
+N =   8   trapezoid  333.1073 kW   Simpson  333.3281 kW
+N =  16   trapezoid  333.2753 kW   Simpson  333.3313 kW</pre></div>
+<p>Simpson's rule with only 4 panels is already within 0.04 kW, better than the trapezoidal rule with 16. Note the slicing <code>y[1:-1:2]</code> (odd interior points, weight 4) and <code>y[2:-1:2]</code> (even interior points, weight 2).</p>
+<h2>Check 1: step-size convergence</h2>
+<p>The error plot from last class verifies that the code has the order the theory promises.</p>
+<div class="cell"><pre class="code"><span class="n">Ns</span> <span class="o">=</span> <span class="mi">2</span><span class="o">**</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">11</span><span class="p">)</span>
+<span class="n">err_t</span> <span class="o">=</span> <span class="p">[</span><span class="nb">abs</span><span class="p">(</span><span class="n">n_dot</span><span class="o">*</span><span class="n">trapezoid</span><span class="p">(</span><span class="n">cp</span><span class="p">,</span> <span class="n">T_in</span><span class="p">,</span> <span class="n">T_out</span><span class="p">,</span> <span class="n">N</span><span class="p">)</span><span class="o">/</span><span class="mi">1000</span> <span class="o">-</span> <span class="n">Q_exact</span><span class="p">)</span> <span class="k">for</span> <span class="n">N</span> <span class="ow">in</span> <span class="n">Ns</span><span class="p">]</span>
+<span class="n">err_s</span> <span class="o">=</span> <span class="p">[</span><span class="nb">abs</span><span class="p">(</span><span class="n">n_dot</span><span class="o">*</span><span class="n">simpson</span><span class="p">(</span><span class="n">cp</span><span class="p">,</span> <span class="n">T_in</span><span class="p">,</span> <span class="n">T_out</span><span class="p">,</span> <span class="n">N</span><span class="p">)</span><span class="o">/</span><span class="mi">1000</span> <span class="o">-</span> <span class="n">Q_exact</span><span class="p">)</span> <span class="k">for</span> <span class="n">N</span> <span class="ow">in</span> <span class="n">Ns</span><span class="p">]</span>
+<span class="n">h</span> <span class="o">=</span> <span class="p">(</span><span class="n">T_out</span> <span class="o">-</span> <span class="n">T_in</span><span class="p">)</span> <span class="o">/</span> <span class="n">Ns</span>
+
+<span class="n">plt</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">err_t</span><span class="p">,</span> <span class="s2">"o-"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"trapezoid"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">err_s</span><span class="p">,</span> <span class="s2">"s-"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Simpson"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="mf">2e-6</span><span class="o">*</span><span class="n">h</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="s2">"k--"</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mf">0.8</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"slope 2"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="mf">2e-11</span><span class="o">*</span><span class="n">h</span><span class="o">**</span><span class="mi">4</span><span class="p">,</span> <span class="s2">"k:"</span><span class="p">,</span> <span class="n">lw</span><span class="o">=</span><span class="mf">0.8</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"slope 4"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"panel width h (K)"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"|error| (kW)"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+
+<span class="n">p_t</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">polyfit</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">h</span><span class="p">[:</span><span class="mi">6</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">err_t</span><span class="p">[:</span><span class="mi">6</span><span class="p">]),</span> <span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+<span class="n">p_s</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">polyfit</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">h</span><span class="p">[</span><span class="mi">3</span><span class="p">:]),</span> <span class="n">np</span><span class="o">.</span><span class="n">log</span><span class="p">(</span><span class="n">err_s</span><span class="p">[</span><span class="mi">3</span><span class="p">:]),</span> <span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"observed order: trapezoid </span><span class="si">{</span><span class="n">p_t</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">, Simpson </span><span class="si">{</span><span class="n">p_s</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre><figure class="plot">
+
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="419.03957pt" height="265.905088pt" viewBox="0 0 419.03957 265.905088" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-19T21:06:38.164890</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 265.905088 
+L 419.03957 265.905088 
+L 419.03957 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 54.71957 221.085947 
+L 411.83957 221.085947 
+L 411.83957 10.413947 
+L 54.71957 10.413947 
+z
+" style="fill: #ffffff"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <path d="M 90.748609 221.085947 
+L 90.748609 10.413947 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_2">
+      <defs>
+       <path id="m891f0317f4" d="M 0 0 
+L 0 3.5 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#m891f0317f4" x="90.748609" y="221.085947" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <!-- $\mathdefault{10^{0}}$ -->
+      <g transform="translate(82.388609 238.742197)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">0</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_3">
+      <path d="M 210.579616 221.085947 
+L 210.579616 10.413947 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#m891f0317f4" x="210.579616" y="221.085947" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <!-- $\mathdefault{10^{1}}$ -->
+      <g transform="translate(203.099616 238.742197)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_5">
+      <path d="M 330.410622 221.085947 
+L 330.410622 10.413947 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#m891f0317f4" x="330.410622" y="221.085947" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <!-- $\mathdefault{10^{2}}$ -->
+      <g transform="translate(322.105622 238.742197)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_7">
+      <defs>
+       <path id="m6cbe01a1f1" d="M 0 0 
+L 0 2 
+" style="stroke: #000000; stroke-width: 0.6"/>
+      </defs>
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="64.164251" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_8">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="72.186552" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_9">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="79.135785" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_10">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="85.265443" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_8">
+     <g id="line2d_11">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="126.821337" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_9">
+     <g id="line2d_12">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="147.92253" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_10">
+     <g id="line2d_13">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="162.894064" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_11">
+     <g id="line2d_14">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="174.506888" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_12">
+     <g id="line2d_15">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="183.995257" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_13">
+     <g id="line2d_16">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="192.017558" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_14">
+     <g id="line2d_17">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="198.966791" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_15">
+     <g id="line2d_18">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="205.09645" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_16">
+     <g id="line2d_19">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="246.652343" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_17">
+     <g id="line2d_20">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="267.753536" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_18">
+     <g id="line2d_21">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="282.72507" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_19">
+     <g id="line2d_22">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="294.337895" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_20">
+     <g id="line2d_23">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="303.826263" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_21">
+     <g id="line2d_24">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="311.848564" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_22">
+     <g id="line2d_25">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="318.797797" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_23">
+     <g id="line2d_26">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="324.927456" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_24">
+     <g id="line2d_27">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="366.483349" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_25">
+     <g id="line2d_28">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="387.584542" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_26">
+     <g id="line2d_29">
+      <g>
+       <use xlink:href="#m6cbe01a1f1" x="402.556076" y="221.085947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="text_4">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="233.27957" y="256.051768" transform="rotate(-0 233.27957 256.051768)">panel width h (K)</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_30">
+      <path d="M 54.71957 205.717835 
+L 411.83957 205.717835 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_31">
+      <defs>
+       <path id="mc2ca3df1ee" d="M 0 0 
+L -3.5 0 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#mc2ca3df1ee" x="54.71957" y="205.717835" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <!-- $\mathdefault{10^{-11}}$ -->
+      <g transform="translate(24.50957 211.04596)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_32">
+      <path d="M 54.71957 173.51955 
+L 411.83957 173.51955 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_33">
+      <g>
+       <use xlink:href="#mc2ca3df1ee" x="54.71957" y="173.51955" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_6">
+      <!-- $\mathdefault{10^{-9}}$ -->
+      <g transform="translate(25.93957 178.847675)">
+       <text>
+        <tspan x="0" y="-0.758563" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.758563" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.301563" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.301563" style="font-size: 7.7px; font-family: 'Inter'">9</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_34">
+      <path d="M 54.71957 141.321265 
+L 411.83957 141.321265 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_35">
+      <g>
+       <use xlink:href="#mc2ca3df1ee" x="54.71957" y="141.321265" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <!-- $\mathdefault{10^{-7}}$ -->
+      <g transform="translate(26.37957 146.64939)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">7</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_36">
+      <path d="M 54.71957 109.12298 
+L 411.83957 109.12298 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_37">
+      <g>
+       <use xlink:href="#mc2ca3df1ee" x="54.71957" y="109.12298" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_8">
+      <!-- $\mathdefault{10^{-5}}$ -->
+      <g transform="translate(26.04957 114.451105)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">5</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_38">
+      <path d="M 54.71957 76.924695 
+L 411.83957 76.924695 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_39">
+      <g>
+       <use xlink:href="#mc2ca3df1ee" x="54.71957" y="76.924695" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_9">
+      <!-- $\mathdefault{10^{-3}}$ -->
+      <g transform="translate(25.93957 82.25282)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">3</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_40">
+      <path d="M 54.71957 44.72641 
+L 411.83957 44.72641 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_41">
+      <g>
+       <use xlink:href="#mc2ca3df1ee" x="54.71957" y="44.72641" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_10">
+      <!-- $\mathdefault{10^{-1}}$ -->
+      <g transform="translate(27.58957 50.054535)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_7">
+     <g id="line2d_42">
+      <path d="M 54.71957 12.528125 
+L 411.83957 12.528125 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_43">
+      <g>
+       <use xlink:href="#mc2ca3df1ee" x="54.71957" y="12.528125" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_11">
+      <!-- $\mathdefault{10^{1}}$ -->
+      <g transform="translate(32.75957 17.85625)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="text_12">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="17.85625" y="115.749947" transform="rotate(-90 17.85625 115.749947)">|error| (kW)</text>
+    </g>
+   </g>
+   <g id="line2d_44">
+    <path d="M 395.606843 19.989947 
+L 359.534116 29.46707 
+L 323.461388 39.078577 
+L 287.388661 48.747387 
+L 251.315934 58.433773 
+L 215.243207 68.124836 
+L 179.170479 77.817087 
+L 143.097752 87.509637 
+L 107.025025 97.202262 
+L 70.952298 106.894906 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+    <defs>
+     <path id="m2be14e9457" d="M 0 3 
+C 0.795609 3 1.55874 2.683901 2.12132 2.12132 
+C 2.683901 1.55874 3 0.795609 3 0 
+C 3 -0.795609 2.683901 -1.55874 2.12132 -2.12132 
+C 1.55874 -2.683901 0.795609 -3 0 -3 
+C -0.795609 -3 -1.55874 -2.683901 -2.12132 -2.12132 
+C -2.683901 -1.55874 -3 -0.795609 -3 0 
+C -3 0.795609 -2.683901 1.55874 -2.12132 2.12132 
+C -1.55874 2.683901 -0.795609 3 0 3 
+z
+" style="stroke: #1f77b4"/>
+    </defs>
+    <g clip-path="url(#pe36d68acdc)">
+     <use xlink:href="#m2be14e9457" x="395.606843" y="19.989947" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2be14e9457" x="359.534116" y="29.46707" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2be14e9457" x="323.461388" y="39.078577" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2be14e9457" x="287.388661" y="48.747387" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2be14e9457" x="251.315934" y="58.433773" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2be14e9457" x="215.243207" y="68.124836" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2be14e9457" x="179.170479" y="77.817087" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2be14e9457" x="143.097752" y="87.509637" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2be14e9457" x="107.025025" y="97.202262" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2be14e9457" x="70.952298" y="106.894906" style="fill: #1f77b4; stroke: #1f77b4"/>
+    </g>
+   </g>
+   <g id="line2d_45">
+    <path d="M 395.606843 38.274176 
+L 359.534116 51.890342 
+L 323.461388 68.264923 
+L 287.388661 86.469224 
+L 251.315934 105.491878 
+L 215.243207 124.779969 
+L 179.170479 144.140495 
+L 143.097752 163.519652 
+L 107.025025 182.907424 
+L 70.952298 202.344662 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+    <defs>
+     <path id="mb3558020ee" d="M -3 3 
+L 3 3 
+L 3 -3 
+L -3 -3 
+z
+" style="stroke: #ff7f0e; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#pe36d68acdc)">
+     <use xlink:href="#mb3558020ee" x="395.606843" y="38.274176" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#mb3558020ee" x="359.534116" y="51.890342" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#mb3558020ee" x="323.461388" y="68.264923" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#mb3558020ee" x="287.388661" y="86.469224" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#mb3558020ee" x="251.315934" y="105.491878" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#mb3558020ee" x="215.243207" y="124.779969" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#mb3558020ee" x="179.170479" y="144.140495" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#mb3558020ee" x="143.097752" y="163.519652" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#mb3558020ee" x="107.025025" y="182.907424" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#mb3558020ee" x="70.952298" y="202.344662" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="line2d_46">
+    <path d="M 395.606843 38.46117 
+L 359.534116 48.153819 
+L 323.461388 57.846469 
+L 287.388661 67.539119 
+L 251.315934 77.231768 
+L 215.243207 86.924418 
+L 179.170479 96.617068 
+L 143.097752 106.309717 
+L 107.025025 116.002367 
+L 70.952298 125.695016 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke-dasharray: 2.96,1.28; stroke-dashoffset: 0; stroke: #000000; stroke-width: 0.8"/>
+   </g>
+   <g id="line2d_47">
+    <path d="M 395.606843 37.042254 
+L 359.534116 56.427554 
+L 323.461388 75.812853 
+L 287.388661 95.198152 
+L 251.315934 114.583451 
+L 215.243207 133.968751 
+L 179.170479 153.35405 
+L 143.097752 172.739349 
+L 107.025025 192.124648 
+L 70.952298 211.509947 
+" clip-path="url(#pe36d68acdc)" style="fill: none; stroke-dasharray: 0.8,1.32; stroke-dashoffset: 0; stroke: #000000; stroke-width: 0.8"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 54.71957 221.085947 
+L 54.71957 10.413947 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 54.71957 221.085947 
+L 411.83957 221.085947 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="legend_1">
+    <g id="patch_5">
+     <path d="M 320.12707 215.585947 
+L 404.13957 215.585947 
+Q 406.33957 215.585947 406.33957 213.385947 
+L 406.33957 139.247666 
+Q 406.33957 137.047666 404.13957 137.047666 
+L 320.12707 137.047666 
+Q 317.92707 137.047666 317.92707 139.247666 
+L 317.92707 213.385947 
+Q 317.92707 215.585947 320.12707 215.585947 
+z
+" style="fill: #ffffff; opacity: 0.8; stroke: #cccccc; stroke-linejoin: miter"/>
+    </g>
+    <g id="line2d_48">
+     <path d="M 322.32707 148.253916 
+L 333.32707 148.253916 
+L 344.32707 148.253916 
+" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#m2be14e9457" x="333.32707" y="148.253916" style="fill: #1f77b4; stroke: #1f77b4"/>
+     </g>
+    </g>
+    <g id="text_13">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="353.12707" y="152.103916" transform="rotate(-0 353.12707 152.103916)">trapezoid</text>
+    </g>
+    <g id="line2d_49">
+     <path d="M 322.32707 167.063487 
+L 333.32707 167.063487 
+L 344.32707 167.063487 
+" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#mb3558020ee" x="333.32707" y="167.063487" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     </g>
+    </g>
+    <g id="text_14">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="353.12707" y="170.913487" transform="rotate(-0 353.12707 170.913487)">Simpson</text>
+    </g>
+    <g id="line2d_50">
+     <path d="M 322.32707 185.873057 
+L 333.32707 185.873057 
+L 344.32707 185.873057 
+" style="fill: none; stroke-dasharray: 2.96,1.28; stroke-dashoffset: 0; stroke: #000000; stroke-width: 0.8"/>
+    </g>
+    <g id="text_15">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="353.12707" y="189.723057" transform="rotate(-0 353.12707 189.723057)">slope 2</text>
+    </g>
+    <g id="line2d_51">
+     <path d="M 322.32707 204.682627 
+L 333.32707 204.682627 
+L 344.32707 204.682627 
+" style="fill: none; stroke-dasharray: 0.8,1.32; stroke-dashoffset: 0; stroke: #000000; stroke-width: 0.8"/>
+    </g>
+    <g id="text_16">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="353.12707" y="208.532627" transform="rotate(-0 353.12707 208.532627)">slope 4</text>
+    </g>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pe36d68acdc">
+   <rect x="54.71957" y="10.413947" width="357.12" height="210.672"/>
+  </clipPath>
+ </defs>
+</svg>
+</figure>
+<pre class="out">observed order: trapezoid 1.99, Simpson 3.99</pre></div>
+<p>The measured slopes match the theory once <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>h</mi></mrow></math> is small enough. For the first few Simpson points the error falls a little more slowly: the <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>E</mi><mo>&#x0002F;</mo><msup><mi>t</mi><mn>2</mn></msup></mrow></math> term has large high-order derivatives, and the error formula only describes the <strong>asymptotic</strong> regime of small <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>h</mi></mrow></math>. That is why the order is fitted on the small-<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>h</mi></mrow></math> points.</p>
+<blockquote class="call check"><p><strong>Check:</strong> when no exact answer is available, compare successive refinements. If <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>I</mi><mi>N</mi></msub></mrow></math> and <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>I</mi><mrow><mn>2</mn><mi>N</mi></mrow></msub></mrow></math> agree to the digits you need, you have converged. For a method of order <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi></mrow></math>, the error in <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>I</mi><mrow><mn>2</mn><mi>N</mi></mrow></msub></mrow></math> is about <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo stretchy="false">&#x00028;</mo><msub><mi>I</mi><mrow><mn>2</mn><mi>N</mi></mrow></msub><mo>&#x02212;</mo><msub><mi>I</mi><mi>N</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002F;</mo><mo stretchy="false">&#x00028;</mo><msup><mn>2</mn><mi>p</mi></msup><mo>&#x02212;</mo><mn>1</mn><mo stretchy="false">&#x00029;</mo></mrow></math> (Richardson's estimate).</p>
+</blockquote>
+<h2>Check 2: the constant-heat-capacity limit</h2>
+<p>A good model reduces to something you already know in a limit. If <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub></mrow></math> were constant, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mover><mi>Q</mi><mo>&#x002D9;</mo></mover><mo>&#x0003D;</mo><mover><mi>n</mi><mo>&#x002D9;</mo></mover><msub><mi>c</mi><mi>p</mi></msub><mi>&#x00394;</mi><mi>T</mi></mrow></math>. Which constant? Two natural choices:</p>
+<div class="cell"><pre class="code"><span class="n">Q_cp_in</span> <span class="o">=</span> <span class="n">n_dot</span> <span class="o">*</span> <span class="n">cp</span><span class="p">(</span><span class="n">T_in</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">T_out</span> <span class="o">-</span> <span class="n">T_in</span><span class="p">)</span> <span class="o">/</span> <span class="mi">1000</span>
+<span class="n">Q_cp_mean</span> <span class="o">=</span> <span class="n">n_dot</span> <span class="o">*</span> <span class="n">cp</span><span class="p">(</span><span class="mf">0.5</span><span class="o">*</span><span class="p">(</span><span class="n">T_in</span> <span class="o">+</span> <span class="n">T_out</span><span class="p">))</span> <span class="o">*</span> <span class="p">(</span><span class="n">T_out</span> <span class="o">-</span> <span class="n">T_in</span><span class="p">)</span> <span class="o">/</span> <span class="mi">1000</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"cp at inlet T:        </span><span class="si">{</span><span class="n">Q_cp_in</span><span class="si">:</span><span class="s2">8.2f</span><span class="si">}</span><span class="s2"> kW   (</span><span class="si">{</span><span class="mi">100</span><span class="o">*</span><span class="p">(</span><span class="n">Q_cp_in</span><span class="o">/</span><span class="n">Q_exact</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="si">:</span><span class="s2">+.1f</span><span class="si">}</span><span class="s2">%)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"cp at mean T:         </span><span class="si">{</span><span class="n">Q_cp_mean</span><span class="si">:</span><span class="s2">8.2f</span><span class="si">}</span><span class="s2"> kW   (</span><span class="si">{</span><span class="mi">100</span><span class="o">*</span><span class="p">(</span><span class="n">Q_cp_mean</span><span class="o">/</span><span class="n">Q_exact</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="si">:</span><span class="s2">+.1f</span><span class="si">}</span><span class="s2">%)"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"integrated cp(T):     </span><span class="si">{</span><span class="n">Q_exact</span><span class="si">:</span><span class="s2">8.2f</span><span class="si">}</span><span class="s2"> kW"</span><span class="p">)</span>
+</pre><pre class="out">cp at inlet T:          260.52 kW   (-21.8%)
+cp at mean T:           339.46 kW   (+1.8%)
+integrated cp(T):       333.33 kW</pre></div>
+<p>Using the inlet heat capacity underestimates the duty by about 20%. Using <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub></mrow></math> at the mean temperature is within about 2%: that is the one-point <em>midpoint rule</em>, and it is good here because <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub><mo stretchy="false">&#x00028;</mo><mi>T</mi><mo stretchy="false">&#x00029;</mo></mrow></math> is nearly linear. The assumption "constant <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub></mrow></math>" is acceptable <em>if</em> you evaluate it at the right temperature and the curvature of <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub><mo stretchy="false">&#x00028;</mo><mi>T</mi><mo stretchy="false">&#x00029;</mo></mrow></math> is small, and you only know that by checking.</p>
+<h2>SciPy does this for you</h2>
+<div class="cell"><pre class="code"><span class="kn">from</span><span class="w"> </span><span class="nn">scipy</span><span class="w"> </span><span class="kn">import</span> <span class="n">integrate</span>
+
+<span class="n">x</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="n">T_in</span><span class="p">,</span> <span class="n">T_out</span><span class="p">,</span> <span class="mi">9</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"scipy trapezoid:"</span><span class="p">,</span> <span class="n">n_dot</span><span class="o">*</span><span class="n">integrate</span><span class="o">.</span><span class="n">trapezoid</span><span class="p">(</span><span class="n">cp</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">x</span><span class="p">)</span><span class="o">/</span><span class="mi">1000</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"scipy simpson:  "</span><span class="p">,</span> <span class="n">n_dot</span><span class="o">*</span><span class="n">integrate</span><span class="o">.</span><span class="n">simpson</span><span class="p">(</span><span class="n">cp</span><span class="p">(</span><span class="n">x</span><span class="p">),</span> <span class="n">x</span><span class="o">=</span><span class="n">x</span><span class="p">)</span><span class="o">/</span><span class="mi">1000</span><span class="p">)</span>
+<span class="n">val</span><span class="p">,</span> <span class="n">err</span> <span class="o">=</span> <span class="n">integrate</span><span class="o">.</span><span class="n">quad</span><span class="p">(</span><span class="n">cp</span><span class="p">,</span> <span class="n">T_in</span><span class="p">,</span> <span class="n">T_out</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"scipy quad:      </span><span class="si">{</span><span class="n">n_dot</span><span class="o">*</span><span class="n">val</span><span class="o">/</span><span class="mi">1000</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2"> kW  (estimated error </span><span class="si">{</span><span class="n">err</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2"> J/mol)"</span><span class="p">)</span>
+</pre><pre class="out">scipy trapezoid: 333.1072742629454
+scipy simpson:   333.3281166322689
+scipy quad:      333.331567 kW  (estimated error 4.4e-09 J/mol)</pre></div>
+<p><code>quad</code> is <strong>adaptive</strong>: it places more points where the integrand changes fastest and stops when its error estimate is below a tolerance. Use <code>trapezoid</code>/<code>simpson</code> for tabulated data and <code>quad</code> for a function you can evaluate anywhere.</p>
+<h2>Summary</h2>
+<ul>
+<li>An energy balance with temperature-dependent properties produces an integral; quadrature evaluates it from function values.</li>
+<li>Trapezoid: error <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x0221D;</mo><msup><mi>h</mi><mn>2</mn></msup></mrow></math>. Simpson: error <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x0221D;</mo><msup><mi>h</mi><mn>4</mn></msup></mrow></math>. Verify the order with a log-log error plot.</li>
+<li>The constant-<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub></mrow></math> model is a limiting case. It is only as good as the temperature at which <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>c</mi><mi>p</mi></msub></mrow></math> is evaluated.</li>
+</ul>
+<blockquote class="call try"><p><strong>Try it</strong></p>
+<ol>
+<li>Tabulated data: the heat capacity of a liquid was measured every 20 K from 300 to 400 K: <code>[75.3, 75.9, 76.8, 78.0, 79.6, 81.5]</code> J/(mol·K). Compute the enthalpy change with both rules. Why can't you use Simpson's rule directly on 5 panels? What can you do instead?</li>
+<li>Repeat the convergence study for <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msubsup><mo>&#x0222B;</mo><mn>0</mn><mn>1</mn></msubsup><msqrt><mrow><mi>x</mi></mrow></msqrt><mspace width="0.167em" /><mi>d</mi><mi>x</mi></mrow></math>. Why is the observed order of both methods only 1.5?</li>
+<li>How many trapezoid panels are needed to get the CO₂ duty within 0.1 kW? Use the error formula to predict it, then confirm by computation.</li>
+</ol>
+</blockquote><nav class="pn"><a href="01-numbers-and-error.html">← 1.12 Python, Jupyter, and numerical error</a><a href="03-linear-balances.html">1.19 Material balances as linear systems →</a></nav></main></div>
+<footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>
+</body></html>

@@ -1,0 +1,1502 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inert buildup and purge · ChBE 2250</title>
+<meta name="claude:search" content="Course notes for ChBE 2250, Modeling and Simulation in Chemical Engineering, Spring 2027: Python lessons built around chemical engineering models, each with a downloadable Jupyter notebook. Covers numerical error, quadrature, linear material balances, recycle iteration, root finding, equations of state, and the adiabatic CSTR.">
+<link rel="stylesheet" href="../static/style.css">
+</head><body>
+<header class="bar"><a class="brand" href="../index.html">
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
+<a class="lab" href="https://lab.dev.vanderbilt.edu/jiang-lab/teaching/">Jiang Lab</a></header>
+<div class="wrap"><nav class="side"><ul class="top"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../primer.html">Python primer</a></li><li><a href="../reference.html">Method guide</a></li></ul>
+<p class="unit"><a href="../unit1.html">Unit 1. Algebraic models</a></p><ul>
+<li><a href="../lessons/01-numbers-and-error.html"><span class="d">1.12</span> Python, Jupyter, and numerical error</a></li>
+<li><a href="../lessons/02-quadrature.html"><span class="d">1.14</span> Heater duty and numerical integration</a></li>
+<li><a href="../lessons/03-linear-balances.html"><span class="d">1.19</span> Material balances as linear systems</a></li>
+<li><a href="../lessons/04-rank-and-specification.html"><span class="d">1.21</span> Under- and over-specified separation trains</a></li>
+<li><a href="../lessons/05-recycle-iteration.html"><span class="d">1.26</span> Recycle, tear streams, and iteration</a></li>
+<li><a class="on" href="../lessons/06-inert-purge.html"><span class="d">1.28</span> Inert buildup and purge</a></li>
+<li><a href="../lessons/07-root-finding.html"><span class="d">2.2</span> Real gases and root finding</a></li>
+<li><a href="../lessons/08-van-der-waals.html"><span class="d">2.4</span> Molar volume from the van der Waals equation</a></li>
+<li><a href="../lessons/09-adiabatic-cstr.html"><span class="d">2.9</span> The adiabatic CSTR and Newton's method in several variables</a></li>
+</ul>
+<p class="unit"><a href="../unit2.html">Unit 2. Aspen Plus</a></p><ul>
+</ul>
+<p class="unit"><a href="../unit3.html">Unit 3. Models meet data</a></p><ul>
+</ul>
+<p class="unit"><a href="../unit4.html">Unit 4. Dynamics and design</a></p><ul>
+</ul></nav>
+<main><div class="hero"><p class="kicker">UNIT 1 · R 1.28 · CLASS 6</p>
+<h1>Inert buildup and purge</h1><dl class="mmc"><dt>Model</dt><dd>inert buildup with purge</dd><dt>Method</dt><dd>nonlinear recycle loop solved by tearing and by fsolve</dd><dt>Check</dt><dd>purge fraction limits (0 and 1)</dd></dl><p class="nb"><a class="btn" href="../notebooks/06-inert-purge.ipynb" download>Download notebook (.ipynb)</a></p></div><h2>The model</h2>
+<blockquote class="call model"><p><strong>Model: a recycle loop with an inert and a purge</strong></p>
+<p><strong>Phenomenon and question.</strong> A fresh feed of 100 mol/h contains reactant A with 1 mol% of an inert I (think argon in ammonia synthesis gas, or methane in a hydrogen feed). In the reactor A → B. A separator removes all of B as product; the unreacted gas (A + I) is recycled, but a fraction <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi></mrow></math> of it is <strong>purged</strong> to stop the inert from accumulating. How much inert builds up in the loop, how much A is lost in the purge, and what purge fraction should we choose?</p>
+<p><strong>Boundaries.</strong> (i) The whole plant: fresh feed in, product B and purge out. (ii) The mixer–reactor–separator–splitter loop, torn at the recycle stream.</p>
+<p><strong>Constitutive relation.</strong> The reactor has a fixed size, so dilution matters: its single-pass conversion is proportional to the mole fraction of A at the inlet, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>X</mi><mo>&#x0003D;</mo><msub><mi>X</mi><mn>0</mn></msub><mspace width="0.167em" /><msub><mi>y</mi><mrow><mi>A</mi><mo>&#x0002C;</mo><mrow><mi mathvariant="normal">i</mi><mi mathvariant="normal">n</mi></mrow></mrow></msub></mrow></math> with <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>X</mi><mn>0</mn></msub><mo>&#x0003D;</mo><mn>0.30</mn></mrow></math>. This makes the loop <strong>nonlinear</strong>.</p>
+</blockquote>
+<h3>What the overall balance tells us before any computation</h3>
+<p>The inert neither reacts nor leaves with the product, so at steady state everything that enters must leave in the purge:</p>
+<div class="m"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mover><mi>n</mi><mo>&#x002D9;</mo></mover><mrow><mi>I</mi><mo>&#x0002C;</mo><mn>0</mn></mrow></msub><mo>&#x0003D;</mo><mi>p</mi><mspace width="0.167em" /><msub><mover><mi>n</mi><mo>&#x002D9;</mo></mover><mrow><mi>I</mi><mo>&#x0002C;</mo><mrow><mi mathvariant="normal">g</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">s</mi></mrow></mrow></msub><mspace width="1em" /><mi>&#x027F9;</mi><mspace width="1em" /><msub><mover><mi>n</mi><mo>&#x002D9;</mo></mover><mrow><mi>I</mi><mo>&#x0002C;</mo><mrow><mi mathvariant="normal">g</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">s</mi></mrow></mrow></msub><mo>&#x0003D;</mo><mfrac><mrow><msub><mover><mi>n</mi><mo>&#x002D9;</mo></mover><mrow><mi>I</mi><mo>&#x0002C;</mo><mn>0</mn></mrow></msub></mrow><mrow><mi>p</mi></mrow></mfrac><mo>&#x0002E;</mo></mrow></math></div>
+
+<p>With 1 mol/h of inert and a 1% purge, 100 mol/h of inert circulates in the loop. As <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi><mo>&#x02192;</mo><mn>0</mn></mrow></math> the inert flow grows without bound: <strong>without a purge there is no steady state</strong>. This one-line balance is our main check on the simulation.</p>
+<div class="cell"><pre class="code"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">scipy.optimize</span><span class="w"> </span><span class="kn">import</span> <span class="n">fsolve</span>
+
+<span class="n">F</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">99.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">])</span>          <span class="c1"># fresh feed: A, I (mol/h)</span>
+<span class="n">X0</span> <span class="o">=</span> <span class="mf">0.30</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">units</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Mixer -&gt; reactor -&gt; separator -&gt; splitter. Returns new recycle and stream table."""</span>
+    <span class="n">M</span> <span class="o">=</span> <span class="n">F</span> <span class="o">+</span> <span class="n">R</span>                                   <span class="c1"># mixer</span>
+    <span class="n">yA</span> <span class="o">=</span> <span class="n">M</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">/</span> <span class="n">M</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
+    <span class="n">X</span> <span class="o">=</span> <span class="n">X0</span> <span class="o">*</span> <span class="n">yA</span>                                 <span class="c1"># dilution lowers conversion</span>
+    <span class="n">B</span> <span class="o">=</span> <span class="n">X</span> <span class="o">*</span> <span class="n">M</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>                                <span class="c1"># product B (mol/h)</span>
+    <span class="n">gas</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">M</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="n">B</span><span class="p">,</span> <span class="n">M</span><span class="p">[</span><span class="mi">1</span><span class="p">]])</span>            <span class="c1"># separator: B removed, A and I to splitter</span>
+    <span class="n">purge</span><span class="p">,</span> <span class="n">R_new</span> <span class="o">=</span> <span class="n">p</span> <span class="o">*</span> <span class="n">gas</span><span class="p">,</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">p</span><span class="p">)</span> <span class="o">*</span> <span class="n">gas</span>       <span class="c1"># splitter</span>
+    <span class="k">return</span> <span class="n">R_new</span><span class="p">,</span> <span class="nb">dict</span><span class="p">(</span><span class="n">M</span><span class="o">=</span><span class="n">M</span><span class="p">,</span> <span class="n">X</span><span class="o">=</span><span class="n">X</span><span class="p">,</span> <span class="n">B</span><span class="o">=</span><span class="n">B</span><span class="p">,</span> <span class="n">gas</span><span class="o">=</span><span class="n">gas</span><span class="p">,</span> <span class="n">purge</span><span class="o">=</span><span class="n">purge</span><span class="p">)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">substitution</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">R0</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">tol</span><span class="o">=</span><span class="mf">1e-10</span><span class="p">,</span> <span class="n">maxit</span><span class="o">=</span><span class="mi">100000</span><span class="p">):</span>
+    <span class="n">R</span> <span class="o">=</span> <span class="n">R0</span>
+    <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">maxit</span><span class="p">):</span>
+        <span class="n">R_new</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">units</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">R_new</span> <span class="o">-</span> <span class="n">R</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">tol</span> <span class="o">*</span> <span class="nb">max</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">R_new</span><span class="p">)):</span>
+            <span class="k">return</span> <span class="n">R_new</span><span class="p">,</span> <span class="n">k</span>
+        <span class="n">R</span> <span class="o">=</span> <span class="n">R_new</span>
+    <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"no convergence"</span><span class="p">)</span>
+
+<span class="n">R</span><span class="p">,</span> <span class="n">k</span> <span class="o">=</span> <span class="n">substitution</span><span class="p">(</span><span class="n">p</span><span class="o">=</span><span class="mf">0.05</span><span class="p">)</span>
+<span class="n">_</span><span class="p">,</span> <span class="n">s</span> <span class="o">=</span> <span class="n">units</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"purge 5%: converged in </span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2"> iterations"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  recycle A = </span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">, I = </span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> mol/h;  inert in reactor feed = </span><span class="si">{</span><span class="mi">100</span><span class="o">*</span><span class="n">s</span><span class="p">[</span><span class="s1">'M'</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span><span class="o">/</span><span class="n">s</span><span class="p">[</span><span class="s1">'M'</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2">%"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  single-pass conversion = </span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'X'</span><span class="p">]</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">;  B produced = </span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'B'</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> mol/h;  A lost in purge = </span><span class="si">{</span><span class="n">s</span><span class="p">[</span><span class="s1">'purge'</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> mol/h"</span><span class="p">)</span>
+</pre><pre class="out">purge 5%: converged in 351 iterations
+  recycle A = 212.51, I = 19.00 mol/h;  inert in reactor feed = 6.0%
+  single-pass conversion = 0.282;  B produced = 87.82 mol/h;  A lost in purge = 11.18 mol/h</pre></div>
+<h2>Method: solve the tear equation directly</h2>
+<p>Successive substitution works, but for small purges it is slow (the A recycle eigenvalue approaches 1, as on Tuesday). Instead we can hand the <strong>tear equation</strong></p>
+<div class="m"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>&#x1D41F;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D411;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>&#x1D420;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D411;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>&#x1D411;</mi><mo>&#x0003D;</mo><mrow><mn mathvariant="bold">0</mn></mrow></mrow></math></div>
+
+<p>to a nonlinear equation solver. <code>scipy.optimize.fsolve</code> uses a Newton-type method (MINPACK's hybrid Powell method), which we will build ourselves on 2.9.</p>
+<div class="cell"><pre class="code"><span class="k">def</span><span class="w"> </span><span class="nf">tear_residual</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">p</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">units</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">p</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="n">R</span>
+
+<span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="p">[</span><span class="mf">0.20</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.01</span><span class="p">]:</span>
+    <span class="n">R_sub</span><span class="p">,</span> <span class="n">k</span> <span class="o">=</span> <span class="n">substitution</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+    <span class="n">R_fs</span><span class="p">,</span> <span class="n">info</span><span class="p">,</span> <span class="n">ier</span><span class="p">,</span> <span class="n">msg</span> <span class="o">=</span> <span class="n">fsolve</span><span class="p">(</span><span class="n">tear_residual</span><span class="p">,</span> <span class="n">x0</span><span class="o">=</span><span class="p">[</span><span class="mi">100</span><span class="p">,</span> <span class="mi">10</span><span class="p">],</span> <span class="n">args</span><span class="o">=</span><span class="p">(</span><span class="n">p</span><span class="p">,),</span> <span class="n">full_output</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">xtol</span><span class="o">=</span><span class="mf">1e-12</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"p = </span><span class="si">{</span><span class="n">p</span><span class="si">:</span><span class="s2">4.2f</span><span class="si">}</span><span class="s2">: substitution </span><span class="si">{</span><span class="n">k</span><span class="si">:</span><span class="s2">5d</span><span class="si">}</span><span class="s2"> loop passes; fsolve </span><span class="si">{</span><span class="n">info</span><span class="p">[</span><span class="s1">'nfev'</span><span class="p">]</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2"> loop evaluations;"</span>
+          <span class="sa">f</span><span class="s2">" |difference| = </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">R_sub</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">R_fs</span><span class="p">)</span><span class="si">:</span><span class="s2">.1e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre><pre class="out">p = 0.20: substitution    83 loop passes; fsolve   9 loop evaluations; |difference| = 5.0e-08
+p = 0.05: substitution   351 loop passes; fsolve   9 loop evaluations; |difference| = 3.9e-07
+p = 0.01: substitution  1737 loop passes; fsolve  10 loop evaluations; |difference| = 3.1e-06</pre></div>
+<p><code>fsolve</code> needs far fewer evaluations of the flowsheet, and the gap grows as the purge shrinks. The cost: you must supply a reasonable initial guess, and a Newton-type method can fail where substitution, being slow but steady, would not.</p>
+<h2>Check: the limits <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi><mo>&#x02192;</mo><mn>1</mn></mrow></math> and <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi><mo>&#x02192;</mo><mn>0</mn></mrow></math>, and the inert balance</h2>
+<div class="cell"><pre class="code"><span class="n">ps</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">logspace</span><span class="p">(</span><span class="o">-</span><span class="mi">3</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">30</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.11</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mi">30</span><span class="p">)])</span>
+<span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="n">guess</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">50.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">])</span>
+<span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">ps</span><span class="p">[::</span><span class="o">-</span><span class="mi">1</span><span class="p">]:</span>                      <span class="c1"># from large to small purge, reusing the last answer</span>
+    <span class="n">R</span> <span class="o">=</span> <span class="n">fsolve</span><span class="p">(</span><span class="n">tear_residual</span><span class="p">,</span> <span class="n">guess</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="p">(</span><span class="n">p</span><span class="p">,))</span>
+    <span class="k">assert</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">tear_residual</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">p</span><span class="p">))</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&lt;</span> <span class="mf">1e-6</span> <span class="o">*</span> <span class="nb">max</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">R</span><span class="o">.</span><span class="n">sum</span><span class="p">()),</span> <span class="sa">f</span><span class="s2">"not converged at p = </span><span class="si">{</span><span class="n">p</span><span class="si">}</span><span class="s2">"</span>
+    <span class="n">guess</span> <span class="o">=</span> <span class="n">R</span>
+    <span class="n">_</span><span class="p">,</span> <span class="n">s</span> <span class="o">=</span> <span class="n">units</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
+    <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">p</span><span class="p">,</span> <span class="n">s</span><span class="p">[</span><span class="s2">"B"</span><span class="p">],</span> <span class="n">s</span><span class="p">[</span><span class="s2">"purge"</span><span class="p">][</span><span class="mi">0</span><span class="p">],</span> <span class="n">s</span><span class="p">[</span><span class="s2">"M"</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span><span class="o">/</span><span class="n">s</span><span class="p">[</span><span class="s2">"M"</span><span class="p">]</span><span class="o">.</span><span class="n">sum</span><span class="p">(),</span> <span class="n">s</span><span class="p">[</span><span class="s2">"gas"</span><span class="p">][</span><span class="mi">1</span><span class="p">],</span> <span class="n">R</span><span class="o">.</span><span class="n">sum</span><span class="p">()))</span>
+<span class="n">p_</span><span class="p">,</span> <span class="n">B_</span><span class="p">,</span> <span class="n">Aloss_</span><span class="p">,</span> <span class="n">yI_</span><span class="p">,</span> <span class="n">Igas_</span><span class="p">,</span> <span class="n">Rtot_</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">rows</span><span class="p">[::</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span><span class="o">.</span><span class="n">T</span>
+
+<span class="nb">print</span><span class="p">(</span><span class="s2">"inert balance check: max |p * I_gas - 1| ="</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">p_</span><span class="o">*</span><span class="n">Igas_</span> <span class="o">-</span> <span class="n">F</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span><span class="o">.</span><span class="n">max</span><span class="p">())</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"p = 1 (once through): B = </span><span class="si">{</span><span class="n">B_</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> mol/h; expected X0*yA*A0 = </span><span class="si">{</span><span class="n">X0</span><span class="o">*</span><span class="mf">0.99</span><span class="o">*</span><span class="mi">99</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+<span class="n">fig</span><span class="p">,</span> <span class="n">ax</span> <span class="o">=</span> <span class="n">plt</span><span class="o">.</span><span class="n">subplots</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">figsize</span><span class="o">=</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mf">3.8</span><span class="p">))</span>
+<span class="n">ax</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">semilogx</span><span class="p">(</span><span class="n">p_</span><span class="p">,</span> <span class="n">B_</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"B produced"</span><span class="p">)</span>
+<span class="n">ax</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">semilogx</span><span class="p">(</span><span class="n">p_</span><span class="p">,</span> <span class="n">Aloss_</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"A lost in purge"</span><span class="p">)</span>
+<span class="n">ax</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"purge fraction p"</span><span class="p">);</span> <span class="n">ax</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">"mol/h"</span><span class="p">);</span> <span class="n">ax</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
+<span class="n">ax</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">p_</span><span class="p">,</span> <span class="n">Rtot_</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"total recycle flow (mol/h)"</span><span class="p">)</span>
+<span class="n">ax</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">loglog</span><span class="p">(</span><span class="n">p_</span><span class="p">,</span> <span class="mi">100</span><span class="o">*</span><span class="n">yI_</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"inert in reactor feed (mol%)"</span><span class="p">)</span>
+<span class="n">ax</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">set_xlabel</span><span class="p">(</span><span class="s2">"purge fraction p"</span><span class="p">);</span> <span class="n">ax</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">legend</span><span class="p">()</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">tight_layout</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre><pre class="out">inert balance check: max |p * I_gas - 1| = 5.5067062021407764e-14
+p = 1 (once through): B = 29.40 mol/h; expected X0*yA*A0 = 29.40</pre>
+<figure class="plot">
+
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="710.634531pt" height="264.24pt" viewBox="0 0 710.634531 264.24" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-19T21:06:44.647284</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 264.24 
+L 710.634531 264.24 
+L 710.634531 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 49.864102 219.420859 
+L 358.749316 219.420859 
+L 358.749316 7.2 
+L 49.864102 7.2 
+z
+" style="fill: #ffffff"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <path d="M 63.904339 219.420859 
+L 63.904339 7.2 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_2">
+      <defs>
+       <path id="m96e9677ee5" d="M 0 0 
+L 0 3.5 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#m96e9677ee5" x="63.904339" y="219.420859" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <!-- $\mathdefault{10^{-3}}$ -->
+      <g transform="translate(53.014339 237.077109)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">3</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_3">
+      <path d="M 157.505919 219.420859 
+L 157.505919 7.2 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#m96e9677ee5" x="157.505919" y="219.420859" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <!-- $\mathdefault{10^{-2}}$ -->
+      <g transform="translate(146.670919 237.077109)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_5">
+      <path d="M 251.107499 219.420859 
+L 251.107499 7.2 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#m96e9677ee5" x="251.107499" y="219.420859" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <!-- $\mathdefault{10^{-1}}$ -->
+      <g transform="translate(241.042499 237.077109)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_7">
+      <path d="M 344.709079 219.420859 
+L 344.709079 7.2 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_8">
+      <g>
+       <use xlink:href="#m96e9677ee5" x="344.709079" y="219.420859" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <!-- $\mathdefault{10^{0}}$ -->
+      <g transform="translate(336.349079 237.077109)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">0</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_9">
+      <defs>
+       <path id="m62cc139090" d="M 0 0 
+L 0 2 
+" style="stroke: #000000; stroke-width: 0.6"/>
+      </defs>
+      <g>
+       <use xlink:href="#m62cc139090" x="54.833408" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_10">
+      <g>
+       <use xlink:href="#m62cc139090" x="59.621365" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_11">
+      <g>
+       <use xlink:href="#m62cc139090" x="92.081222" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_8">
+     <g id="line2d_12">
+      <g>
+       <use xlink:href="#m62cc139090" x="108.563642" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_9">
+     <g id="line2d_13">
+      <g>
+       <use xlink:href="#m62cc139090" x="120.258105" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_10">
+     <g id="line2d_14">
+      <g>
+       <use xlink:href="#m62cc139090" x="129.329036" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_11">
+     <g id="line2d_15">
+      <g>
+       <use xlink:href="#m62cc139090" x="136.740525" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_12">
+     <g id="line2d_16">
+      <g>
+       <use xlink:href="#m62cc139090" x="143.006851" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_13">
+     <g id="line2d_17">
+      <g>
+       <use xlink:href="#m62cc139090" x="148.434988" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_14">
+     <g id="line2d_18">
+      <g>
+       <use xlink:href="#m62cc139090" x="153.222945" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_15">
+     <g id="line2d_19">
+      <g>
+       <use xlink:href="#m62cc139090" x="185.682802" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_16">
+     <g id="line2d_20">
+      <g>
+       <use xlink:href="#m62cc139090" x="202.165222" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_17">
+     <g id="line2d_21">
+      <g>
+       <use xlink:href="#m62cc139090" x="213.859685" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_18">
+     <g id="line2d_22">
+      <g>
+       <use xlink:href="#m62cc139090" x="222.930616" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_19">
+     <g id="line2d_23">
+      <g>
+       <use xlink:href="#m62cc139090" x="230.342106" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_20">
+     <g id="line2d_24">
+      <g>
+       <use xlink:href="#m62cc139090" x="236.608431" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_21">
+     <g id="line2d_25">
+      <g>
+       <use xlink:href="#m62cc139090" x="242.036569" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_22">
+     <g id="line2d_26">
+      <g>
+       <use xlink:href="#m62cc139090" x="246.824526" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_23">
+     <g id="line2d_27">
+      <g>
+       <use xlink:href="#m62cc139090" x="279.284382" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_24">
+     <g id="line2d_28">
+      <g>
+       <use xlink:href="#m62cc139090" x="295.766803" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_25">
+     <g id="line2d_29">
+      <g>
+       <use xlink:href="#m62cc139090" x="307.461266" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_26">
+     <g id="line2d_30">
+      <g>
+       <use xlink:href="#m62cc139090" x="316.532196" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_27">
+     <g id="line2d_31">
+      <g>
+       <use xlink:href="#m62cc139090" x="323.943686" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_28">
+     <g id="line2d_32">
+      <g>
+       <use xlink:href="#m62cc139090" x="330.210011" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_29">
+     <g id="line2d_33">
+      <g>
+       <use xlink:href="#m62cc139090" x="335.638149" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_30">
+     <g id="line2d_34">
+      <g>
+       <use xlink:href="#m62cc139090" x="340.426106" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="text_5">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="204.306709" y="254.38668" transform="rotate(-0 204.306709 254.38668)">purge fraction p</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_35">
+      <path d="M 49.864102 211.08021 
+L 358.749316 211.08021 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_36">
+      <defs>
+       <path id="m8b8ec8f7e7" d="M 0 0 
+L -3.5 0 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="49.864102" y="211.08021" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_6">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="42.864102" y="216.408335" transform="rotate(-0 42.864102 216.408335)">0</text>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_37">
+      <path d="M 49.864102 171.577269 
+L 358.749316 171.577269 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_38">
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="49.864102" y="171.577269" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="42.864102" y="176.905394" transform="rotate(-0 42.864102 176.905394)">20</text>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_39">
+      <path d="M 49.864102 132.074327 
+L 358.749316 132.074327 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_40">
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="49.864102" y="132.074327" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_8">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="42.864102" y="137.402452" transform="rotate(-0 42.864102 137.402452)">40</text>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_41">
+      <path d="M 49.864102 92.571385 
+L 358.749316 92.571385 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_42">
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="49.864102" y="92.571385" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_9">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="42.864102" y="97.89951" transform="rotate(-0 42.864102 97.89951)">60</text>
+     </g>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_43">
+      <path d="M 49.864102 53.068444 
+L 358.749316 53.068444 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_44">
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="49.864102" y="53.068444" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_10">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="42.864102" y="58.396569" transform="rotate(-0 42.864102 58.396569)">80</text>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_45">
+      <path d="M 49.864102 13.565502 
+L 358.749316 13.565502 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_46">
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="49.864102" y="13.565502" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_11">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: end" x="42.864102" y="18.893627" transform="rotate(-0 42.864102 18.893627)">100</text>
+     </g>
+    </g>
+    <g id="text_12">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="17.85625" y="113.31043" transform="rotate(-90 17.85625 113.31043)">mol/h</text>
+    </g>
+   </g>
+   <g id="line2d_47">
+    <path d="M 63.904339 16.846403 
+L 70.35962 16.973608 
+L 76.814901 17.115317 
+L 83.270183 17.273567 
+L 89.725464 17.450743 
+L 96.180746 17.649632 
+L 102.636027 17.873501 
+L 109.091308 18.126179 
+L 115.54659 18.412154 
+L 122.001871 18.736686 
+L 128.457153 19.105925 
+L 134.912434 19.527059 
+L 141.367715 20.008458 
+L 147.822997 20.55984 
+L 154.278278 21.192451 
+L 160.73356 21.919235 
+L 167.188841 22.755021 
+L 173.644122 23.716693 
+L 180.099404 24.823335 
+L 186.554685 26.096349 
+L 193.009967 27.559514 
+L 199.465248 29.238954 
+L 205.920529 31.163001 
+L 212.375811 33.361893 
+L 218.831092 35.867281 
+L 225.286374 38.711484 
+L 231.741655 41.926466 
+L 238.196936 45.542486 
+L 244.652218 49.586428 
+L 251.107499 54.079822 
+L 254.98192 56.99876 
+L 264.985072 65.313498 
+L 273.006374 72.774951 
+L 279.702746 79.508799 
+L 285.450459 85.616851 
+L 290.48525 91.18263 
+L 294.964616 96.275371 
+L 298.99902 100.952972 
+L 302.668928 105.264236 
+L 306.034781 109.250598 
+L 309.143128 112.947464 
+L 312.030586 116.385273 
+L 314.726477 119.590341 
+L 317.254646 122.585532 
+L 319.634746 125.390812 
+L 321.883165 128.023689 
+L 324.013713 130.499585 
+L 326.038135 132.832134 
+L 327.966505 135.033436 
+L 329.807526 137.114266 
+L 331.568769 139.084251 
+L 333.256862 140.952019 
+L 334.87764 142.725324 
+L 336.436267 144.411157 
+L 337.937333 146.015834 
+L 339.384938 147.545077 
+L 340.782761 149.004085 
+L 342.134111 150.397586 
+L 343.441981 151.729897 
+L 344.709079 153.004961 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_48">
+    <path d="M 63.904339 209.774457 
+L 70.35962 209.647251 
+L 76.814901 209.505543 
+L 83.270183 209.347292 
+L 89.725464 209.170116 
+L 96.180746 208.971227 
+L 102.636027 208.747358 
+L 109.091308 208.49468 
+L 115.54659 208.208705 
+L 122.001871 207.884174 
+L 128.457153 207.514934 
+L 134.912434 207.0938 
+L 141.367715 206.612402 
+L 147.822997 206.061019 
+L 154.278278 205.428409 
+L 160.73356 204.701625 
+L 167.188841 203.865838 
+L 173.644122 202.904166 
+L 180.099404 201.797525 
+L 186.554685 200.52451 
+L 193.009967 199.061345 
+L 199.465248 197.381905 
+L 205.920529 195.457858 
+L 212.375811 193.258966 
+L 218.831092 190.753579 
+L 225.286374 187.909375 
+L 231.741655 184.694393 
+L 238.196936 181.078373 
+L 244.652218 177.034431 
+L 251.107499 172.541038 
+L 254.98192 169.622099 
+L 264.985072 161.307362 
+L 273.006374 153.845909 
+L 279.702746 147.11206 
+L 285.450459 141.004009 
+L 290.48525 135.438229 
+L 294.964616 130.345488 
+L 298.99902 125.667887 
+L 302.668928 121.356623 
+L 306.034781 117.370262 
+L 309.143128 113.673396 
+L 312.030586 110.235586 
+L 314.726477 107.030518 
+L 317.254646 104.035327 
+L 319.634746 101.230047 
+L 321.883165 98.59717 
+L 324.013713 96.121274 
+L 326.038135 93.788725 
+L 327.966505 91.587423 
+L 329.807526 89.506594 
+L 331.568769 87.536609 
+L 333.256862 85.668841 
+L 334.87764 83.895535 
+L 336.436267 82.209703 
+L 337.937333 80.605026 
+L 339.384938 79.075782 
+L 340.782761 77.616775 
+L 342.134111 76.223273 
+L 343.441981 74.890962 
+L 344.709079 73.615899 
+" clip-path="url(#pbd3c913819)" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 49.864102 219.420859 
+L 49.864102 7.2 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 49.864102 219.420859 
+L 358.749316 219.420859 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="legend_1">
+    <g id="patch_5">
+     <path d="M 57.564102 133.77 
+L 167.820195 133.77 
+Q 170.020195 133.77 170.020195 131.57 
+L 170.020195 95.050859 
+Q 170.020195 92.850859 167.820195 92.850859 
+L 57.564102 92.850859 
+Q 55.364102 92.850859 55.364102 95.050859 
+L 55.364102 131.57 
+Q 55.364102 133.77 57.564102 133.77 
+z
+" style="fill: #ffffff; opacity: 0.8; stroke: #cccccc; stroke-linejoin: miter"/>
+    </g>
+    <g id="line2d_49">
+     <path d="M 59.764102 104.057109 
+L 70.764102 104.057109 
+L 81.764102 104.057109 
+" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+    </g>
+    <g id="text_13">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="90.564102" y="107.907109" transform="rotate(-0 90.564102 107.907109)">B produced</text>
+    </g>
+    <g id="line2d_50">
+     <path d="M 59.764102 122.86668 
+L 70.764102 122.86668 
+L 81.764102 122.86668 
+" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+    </g>
+    <g id="text_14">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="90.564102" y="126.71668" transform="rotate(-0 90.564102 126.71668)">A lost in purge</text>
+    </g>
+   </g>
+  </g>
+  <g id="axes_2">
+   <g id="patch_6">
+    <path d="M 394.549316 219.420859 
+L 703.434531 219.420859 
+L 703.434531 7.2 
+L 394.549316 7.2 
+z
+" style="fill: #ffffff"/>
+   </g>
+   <g id="matplotlib.axis_3">
+    <g id="xtick_31">
+     <g id="line2d_51">
+      <path d="M 408.589553 219.420859 
+L 408.589553 7.2 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_52">
+      <g>
+       <use xlink:href="#m96e9677ee5" x="408.589553" y="219.420859" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_15">
+      <!-- $\mathdefault{10^{-3}}$ -->
+      <g transform="translate(397.699553 237.077109)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">3</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_32">
+     <g id="line2d_53">
+      <path d="M 502.191134 219.420859 
+L 502.191134 7.2 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_54">
+      <g>
+       <use xlink:href="#m96e9677ee5" x="502.191134" y="219.420859" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_16">
+      <!-- $\mathdefault{10^{-2}}$ -->
+      <g transform="translate(491.356134 237.077109)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_33">
+     <g id="line2d_55">
+      <path d="M 595.792714 219.420859 
+L 595.792714 7.2 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_56">
+      <g>
+       <use xlink:href="#m96e9677ee5" x="595.792714" y="219.420859" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_17">
+      <!-- $\mathdefault{10^{-1}}$ -->
+      <g transform="translate(585.727714 237.077109)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_34">
+     <g id="line2d_57">
+      <path d="M 689.394294 219.420859 
+L 689.394294 7.2 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_58">
+      <g>
+       <use xlink:href="#m96e9677ee5" x="689.394294" y="219.420859" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_18">
+      <!-- $\mathdefault{10^{0}}$ -->
+      <g transform="translate(681.034294 237.077109)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">0</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_35">
+     <g id="line2d_59">
+      <g>
+       <use xlink:href="#m62cc139090" x="399.518623" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_36">
+     <g id="line2d_60">
+      <g>
+       <use xlink:href="#m62cc139090" x="404.30658" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_37">
+     <g id="line2d_61">
+      <g>
+       <use xlink:href="#m62cc139090" x="436.766437" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_38">
+     <g id="line2d_62">
+      <g>
+       <use xlink:href="#m62cc139090" x="453.248857" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_39">
+     <g id="line2d_63">
+      <g>
+       <use xlink:href="#m62cc139090" x="464.94332" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_40">
+     <g id="line2d_64">
+      <g>
+       <use xlink:href="#m62cc139090" x="474.01425" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_41">
+     <g id="line2d_65">
+      <g>
+       <use xlink:href="#m62cc139090" x="481.42574" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_42">
+     <g id="line2d_66">
+      <g>
+       <use xlink:href="#m62cc139090" x="487.692065" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_43">
+     <g id="line2d_67">
+      <g>
+       <use xlink:href="#m62cc139090" x="493.120203" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_44">
+     <g id="line2d_68">
+      <g>
+       <use xlink:href="#m62cc139090" x="497.90816" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_45">
+     <g id="line2d_69">
+      <g>
+       <use xlink:href="#m62cc139090" x="530.368017" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_46">
+     <g id="line2d_70">
+      <g>
+       <use xlink:href="#m62cc139090" x="546.850437" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_47">
+     <g id="line2d_71">
+      <g>
+       <use xlink:href="#m62cc139090" x="558.5449" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_48">
+     <g id="line2d_72">
+      <g>
+       <use xlink:href="#m62cc139090" x="567.615831" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_49">
+     <g id="line2d_73">
+      <g>
+       <use xlink:href="#m62cc139090" x="575.02732" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_50">
+     <g id="line2d_74">
+      <g>
+       <use xlink:href="#m62cc139090" x="581.293646" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_51">
+     <g id="line2d_75">
+      <g>
+       <use xlink:href="#m62cc139090" x="586.721784" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_52">
+     <g id="line2d_76">
+      <g>
+       <use xlink:href="#m62cc139090" x="591.509741" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_53">
+     <g id="line2d_77">
+      <g>
+       <use xlink:href="#m62cc139090" x="623.969597" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_54">
+     <g id="line2d_78">
+      <g>
+       <use xlink:href="#m62cc139090" x="640.452017" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_55">
+     <g id="line2d_79">
+      <g>
+       <use xlink:href="#m62cc139090" x="652.146481" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_56">
+     <g id="line2d_80">
+      <g>
+       <use xlink:href="#m62cc139090" x="661.217411" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_57">
+     <g id="line2d_81">
+      <g>
+       <use xlink:href="#m62cc139090" x="668.628901" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_58">
+     <g id="line2d_82">
+      <g>
+       <use xlink:href="#m62cc139090" x="674.895226" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_59">
+     <g id="line2d_83">
+      <g>
+       <use xlink:href="#m62cc139090" x="680.323364" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="xtick_60">
+     <g id="line2d_84">
+      <g>
+       <use xlink:href="#m62cc139090" x="685.111321" y="219.420859" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="text_19">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="548.991924" y="254.38668" transform="rotate(-0 548.991924 254.38668)">purge fraction p</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_4">
+    <g id="ytick_7">
+     <g id="line2d_85">
+      <path d="M 394.549316 209.774457 
+L 703.434531 209.774457 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_86">
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="394.549316" y="209.774457" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_20">
+      <!-- $\mathdefault{10^{0}}$ -->
+      <g transform="translate(370.829316 215.102582)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">0</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_8">
+     <g id="line2d_87">
+      <path d="M 394.549316 149.858151 
+L 703.434531 149.858151 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_88">
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="394.549316" y="149.858151" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_21">
+      <!-- $\mathdefault{10^{1}}$ -->
+      <g transform="translate(372.589316 155.186276)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_9">
+     <g id="line2d_89">
+      <path d="M 394.549316 89.941846 
+L 703.434531 89.941846 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_90">
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="394.549316" y="89.941846" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_22">
+      <!-- $\mathdefault{10^{2}}$ -->
+      <g transform="translate(370.939316 95.269971)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_10">
+     <g id="line2d_91">
+      <path d="M 394.549316 30.02554 
+L 703.434531 30.02554 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_92">
+      <g>
+       <use xlink:href="#m8b8ec8f7e7" x="394.549316" y="30.02554" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_23">
+      <!-- $\mathdefault{10^{3}}$ -->
+      <g transform="translate(370.939316 35.353665)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">3</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_11">
+     <g id="line2d_93">
+      <defs>
+       <path id="mfca4969540" d="M 0 0 
+L -2 0 
+" style="stroke: #000000; stroke-width: 0.6"/>
+      </defs>
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="219.05561" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_12">
+     <g id="line2d_94">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="215.580947" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_13">
+     <g id="line2d_95">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="212.516076" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_14">
+     <g id="line2d_96">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="191.737852" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_15">
+     <g id="line2d_97">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="181.187114" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_16">
+     <g id="line2d_98">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="173.701246" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_17">
+     <g id="line2d_99">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="167.894756" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_18">
+     <g id="line2d_100">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="163.150509" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_19">
+     <g id="line2d_101">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="159.139304" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_20">
+     <g id="line2d_102">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="155.664641" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_21">
+     <g id="line2d_103">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="152.599771" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_22">
+     <g id="line2d_104">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="131.821546" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_23">
+     <g id="line2d_105">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="121.270808" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_24">
+     <g id="line2d_106">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="113.784941" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_25">
+     <g id="line2d_107">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="107.978451" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_26">
+     <g id="line2d_108">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="103.234203" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_27">
+     <g id="line2d_109">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="99.222999" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_28">
+     <g id="line2d_110">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="95.748336" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_29">
+     <g id="line2d_111">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="92.683466" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_30">
+     <g id="line2d_112">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="71.905241" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_31">
+     <g id="line2d_113">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="61.354503" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_32">
+     <g id="line2d_114">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="53.868636" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_33">
+     <g id="line2d_115">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="48.062146" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_34">
+     <g id="line2d_116">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="43.317898" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_35">
+     <g id="line2d_117">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="39.306694" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_36">
+     <g id="line2d_118">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="35.83203" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_37">
+     <g id="line2d_119">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="32.76716" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_38">
+     <g id="line2d_120">
+      <g>
+       <use xlink:href="#mfca4969540" x="394.549316" y="11.988935" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+   </g>
+   <g id="line2d_121">
+    <path d="M 408.589553 16.846403 
+L 415.044835 19.993227 
+L 421.500116 23.070569 
+L 427.955398 26.073971 
+L 434.410679 28.998814 
+L 440.86596 31.840361 
+L 447.321242 34.593829 
+L 453.776523 37.254483 
+L 460.231805 39.817755 
+L 466.687086 42.279399 
+L 473.142367 44.635669 
+L 479.597649 46.883518 
+L 486.05293 49.020824 
+L 492.508212 51.046609 
+L 498.963493 52.961261 
+L 505.418774 54.766727 
+L 511.874056 56.466679 
+L 518.329337 58.066626 
+L 524.784619 59.573981 
+L 531.2399 60.998073 
+L 537.695181 62.350124 
+L 544.150463 63.643178 
+L 550.605744 64.892039 
+L 557.061026 66.113187 
+L 563.516307 67.324732 
+L 569.971588 68.546397 
+L 576.42687 69.799551 
+L 582.882151 71.10731 
+L 589.337433 72.494718 
+L 595.792714 73.989033 
+L 599.667135 74.949571 
+L 609.670287 77.708017 
+L 617.691589 80.283999 
+L 624.387961 82.749675 
+L 630.135674 85.144412 
+L 635.170465 87.493305 
+L 639.649831 89.814422 
+L 643.684234 92.12211 
+L 647.354143 94.428706 
+L 650.719996 96.745532 
+L 653.828343 99.08355 
+L 656.715801 101.453864 
+L 659.411692 103.868154 
+L 661.939861 106.339112 
+L 664.319961 108.880935 
+L 666.56838 111.509921 
+L 668.698928 114.245239 
+L 670.72335 117.109978 
+L 672.65172 120.132622 
+L 674.492741 123.349206 
+L 676.253984 126.806597 
+L 677.942077 130.567696 
+L 679.562855 134.720116 
+L 681.121482 139.391589 
+L 682.622547 144.779518 
+L 684.070153 151.213935 
+L 685.467976 159.312743 
+L 686.819326 170.462147 
+L 688.127195 189.083807 
+L 688.128805 265.24 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+   </g>
+   <g id="line2d_122">
+    <path d="M 408.589553 104.643639 
+L 415.044835 105.818402 
+L 421.500116 107.080408 
+L 427.955398 108.434549 
+L 434.410679 109.885623 
+L 440.86596 111.438231 
+L 447.321242 113.096677 
+L 453.776523 114.864832 
+L 460.231805 116.746001 
+L 466.687086 118.742779 
+L 473.142367 120.8569 
+L 479.597649 123.089097 
+L 486.05293 125.43897 
+L 492.508212 127.904883 
+L 498.963493 130.48388 
+L 505.418774 133.171649 
+L 511.874056 135.962517 
+L 518.329337 138.849483 
+L 524.784619 141.824296 
+L 531.2399 144.87755 
+L 537.695181 147.998809 
+L 544.150463 151.17673 
+L 550.605744 154.399195 
+L 557.061026 157.653434 
+L 563.516307 160.926136 
+L 569.971588 164.203549 
+L 576.42687 167.47157 
+L 582.882151 170.715839 
+L 589.337433 173.921838 
+L 595.792714 177.075002 
+L 599.667135 178.93611 
+L 609.670287 183.607428 
+L 617.691589 187.187119 
+L 624.387961 190.042949 
+L 630.135674 192.387516 
+L 635.170465 194.354328 
+L 639.649831 196.032393 
+L 643.684234 197.483804 
+L 647.354143 198.753451 
+L 650.719996 199.874737 
+L 653.828343 200.873115 
+L 656.715801 201.768374 
+L 659.411692 202.576164 
+L 661.939861 203.309045 
+L 664.319961 203.977232 
+L 666.56838 204.589122 
+L 668.698928 205.151692 
+L 670.72335 205.670792 
+L 672.65172 206.151366 
+L 674.492741 206.597622 
+L 676.253984 207.013169 
+L 677.942077 207.401119 
+L 679.562855 207.764173 
+L 681.121482 208.104685 
+L 682.622547 208.424717 
+L 684.070153 208.726085 
+L 685.467976 209.010395 
+L 686.819326 209.279071 
+L 688.127195 209.53338 
+L 689.394294 209.774457 
+" clip-path="url(#p36007c86bc)" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 394.549316 219.420859 
+L 394.549316 7.2 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 394.549316 219.420859 
+L 703.434531 219.420859 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="legend_2">
+    <g id="patch_9">
+     <path d="M 517.309375 53.619141 
+L 695.734531 53.619141 
+Q 697.934531 53.619141 697.934531 51.419141 
+L 697.934531 14.9 
+Q 697.934531 12.7 695.734531 12.7 
+L 517.309375 12.7 
+Q 515.109375 12.7 515.109375 14.9 
+L 515.109375 51.419141 
+Q 515.109375 53.619141 517.309375 53.619141 
+z
+" style="fill: #ffffff; opacity: 0.8; stroke: #cccccc; stroke-linejoin: miter"/>
+    </g>
+    <g id="line2d_123">
+     <path d="M 519.509375 23.90625 
+L 530.509375 23.90625 
+L 541.509375 23.90625 
+" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+    </g>
+    <g id="text_24">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="550.309375" y="27.75625" transform="rotate(-0 550.309375 27.75625)">total recycle flow (mol/h)</text>
+    </g>
+    <g id="line2d_124">
+     <path d="M 519.509375 42.71582 
+L 530.509375 42.71582 
+L 541.509375 42.71582 
+" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+    </g>
+    <g id="text_25">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="550.309375" y="46.56582" transform="rotate(-0 550.309375 46.56582)">inert in reactor feed (mol%)</text>
+    </g>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="pbd3c913819">
+   <rect x="49.864102" y="7.2" width="308.885215" height="212.220859"/>
+  </clipPath>
+  <clipPath id="p36007c86bc">
+   <rect x="394.549316" y="7.2" width="308.885215" height="212.220859"/>
+  </clipPath>
+ </defs>
+</svg>
+</figure></div>
+<p>Read the plots from right to left.</p>
+<ul>
+<li>At <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi><mo>&#x0003D;</mo><mn>1</mn></mrow></math> there is no recycle; the plant is a once-through reactor and converts only about 30% of the A.</li>
+<li>As <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi></mrow></math> decreases, less A is thrown away and production of B approaches the 99 mol/h of A fed. On the left plot alone, a smaller purge always looks better.</li>
+<li>The right plot shows the price. The inert accumulates, dilutes the reactor feed, and lowers the conversion per pass, so the recycle flow must grow to make up for it. At 1% purge the recycle is four times the fresh feed and 20% of the reactor feed is inert; at 0.1% purge the recycle is over 16 times the feed and more than half of the reactor feed is inert that is compressed and heated for nothing. As <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi><mo>&#x02192;</mo><mn>0</mn></mrow></math> the recycle grows without bound.</li>
+</ul>
+<p>The inert balance <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi><mspace width="0.167em" /><msub><mover><mi>n</mi><mo>&#x002D9;</mo></mover><mrow><mi>I</mi><mo>&#x0002C;</mo><mrow><mi mathvariant="normal">g</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">s</mi></mrow></mrow></msub><mo>&#x0003D;</mo><msub><mover><mi>n</mi><mo>&#x002D9;</mo></mover><mrow><mi>I</mi><mo>&#x0002C;</mo><mn>0</mn></mrow></msub></mrow></math> holds at every point to solver precision, and the <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi><mo>&#x0003D;</mo><mn>1</mn></mrow></math> case matches the once-through hand calculation. Both checks were known <em>before</em> running the model: that is the point of step 6.</p>
+<p>The best purge is therefore an <strong>economic</strong> trade-off between lost raw material and the cost of a larger recycle (compressor, reactor volume, heating). We will set it up as an optimization problem in Unit 4. For now, a common engineering rule is to cap the inert in the reactor feed:</p>
+<div class="cell"><pre class="code"><span class="n">p_10</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">100</span><span class="o">*</span><span class="n">yI_</span><span class="p">[::</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">p_</span><span class="p">[::</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+<span class="n">R_10</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">p_10</span><span class="p">,</span> <span class="n">p_</span><span class="p">,</span> <span class="n">Rtot_</span><span class="p">)</span>
+<span class="n">B_10</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">p_10</span><span class="p">,</span> <span class="n">p_</span><span class="p">,</span> <span class="n">B_</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"10% inert in the reactor feed is reached at p = </span><span class="si">{</span><span class="n">p_10</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"there: recycle = </span><span class="si">{</span><span class="n">R_10</span><span class="si">:</span><span class="s2">.0f</span><span class="si">}</span><span class="s2"> mol/h, B produced = </span><span class="si">{</span><span class="n">B_10</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> mol/h, A lost = </span><span class="si">{</span><span class="mi">99</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">B_10</span><span class="si">:</span><span class="s2">.1f</span><span class="si">}</span><span class="s2"> mol/h"</span><span class="p">)</span>
+</pre><pre class="out">10% inert in the reactor feed is reached at p = 0.0264
+there: recycle = 280 mol/h, B produced = 92.4 mol/h, A lost = 6.6 mol/h</pre></div>
+<h2>Summary</h2>
+<ul>
+<li>An inert with no exit except the purge accumulates until the purge removes it as fast as it enters: <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mover><mi>n</mi><mo>&#x002D9;</mo></mover><mrow><mi>I</mi><mo>&#x0002C;</mo><mrow><mi mathvariant="normal">g</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">s</mi></mrow></mrow></msub><mo>&#x0003D;</mo><msub><mover><mi>n</mi><mo>&#x002D9;</mo></mover><mrow><mi>I</mi><mo>&#x0002C;</mo><mn>0</mn></mrow></msub><mo>&#x0002F;</mo><mi>p</mi></mrow></math>.</li>
+<li>The purge fraction trades raw-material loss (large <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi></mrow></math>) against dilution, lower conversion per pass, and a growing recycle (small <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi></mrow></math>); the best <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi></mrow></math> is an economic choice.</li>
+<li>A recycle loop with a nonlinear unit becomes a nonlinear tear equation <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x1D420;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D411;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>&#x1D411;</mi><mo>&#x0003D;</mo><mrow><mn mathvariant="bold">0</mn></mrow></mrow></math>; Newton-type solvers converge in far fewer flowsheet evaluations than substitution.</li>
+<li>Sweeping a parameter from an easy case toward a hard one, reusing each answer as the next guess, is called <strong>continuation</strong>. It is the most reliable way to get good initial guesses.</li>
+</ul>
+<blockquote class="call try"><p><strong>Try it</strong></p>
+<ol>
+<li>Halve the inert in the fresh feed (0.5%). How do the maximum production of B and the best purge fraction change?</li>
+<li>Replace the dilution model <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>X</mi><mo>&#x0003D;</mo><msub><mi>X</mi><mn>0</mn></msub><msub><mi>y</mi><mi>A</mi></msub></mrow></math> with a constant conversion <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>X</mi><mo>&#x0003D;</mo><mn>0.30</mn></mrow></math>. Show that the loop is now linear. How much smaller is the recycle at <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>p</mi><mo>&#x0003D;</mo><mn>0.01</mn></mrow></math>? Which model is more realistic, and why?</li>
+<li>This loop will come back on 3.11, built in Aspen Plus. Write down now which assumptions in this Python model Aspen will <em>not</em> make by default.</li>
+</ol>
+</blockquote><nav class="pn"><a href="05-recycle-iteration.html">← 1.26 Recycle, tear streams, and iteration</a><a href="07-root-finding.html">2.2 Real gases and root finding →</a></nav></main></div>
+<footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>
+</body></html>

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flowsheet-scale models: chemical process simulation · ChBE 2250</title>
+<meta name="claude:search" content="Course notes for ChBE 2250, Modeling and Simulation in Chemical Engineering, Spring 2027: Python lessons built around chemical engineering models, each with a downloadable Jupyter notebook. Covers numerical error, quadrature, linear material balances, recycle iteration, root finding, equations of state, and the adiabatic CSTR.">
+<link rel="stylesheet" href="static/style.css">
+</head><body>
+<header class="bar"><a class="brand" href="index.html">
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
+<a class="lab" href="https://lab.dev.vanderbilt.edu/jiang-lab/teaching/">Jiang Lab</a></header>
+<div class="wrap"><nav class="side"><ul class="top"><li><a href="index.html">Home</a></li><li><a href="start.html">Getting started</a></li><li><a href="primer.html">Python primer</a></li><li><a href="reference.html">Method guide</a></li></ul>
+<p class="unit"><a href="unit1.html">Unit 1. Algebraic models</a></p><ul>
+<li><a href="lessons/01-numbers-and-error.html"><span class="d">1.12</span> Python, Jupyter, and numerical error</a></li>
+<li><a href="lessons/02-quadrature.html"><span class="d">1.14</span> Heater duty and numerical integration</a></li>
+<li><a href="lessons/03-linear-balances.html"><span class="d">1.19</span> Material balances as linear systems</a></li>
+<li><a href="lessons/04-rank-and-specification.html"><span class="d">1.21</span> Under- and over-specified separation trains</a></li>
+<li><a href="lessons/05-recycle-iteration.html"><span class="d">1.26</span> Recycle, tear streams, and iteration</a></li>
+<li><a href="lessons/06-inert-purge.html"><span class="d">1.28</span> Inert buildup and purge</a></li>
+<li><a href="lessons/07-root-finding.html"><span class="d">2.2</span> Real gases and root finding</a></li>
+<li><a href="lessons/08-van-der-waals.html"><span class="d">2.4</span> Molar volume from the van der Waals equation</a></li>
+<li><a href="lessons/09-adiabatic-cstr.html"><span class="d">2.9</span> The adiabatic CSTR and Newton's method in several variables</a></li>
+</ul>
+<p class="unit"><a class="on" href="unit2.html">Unit 2. Aspen Plus</a></p><ul>
+</ul>
+<p class="unit"><a href="unit3.html">Unit 3. Models meet data</a></p><ul>
+</ul>
+<p class="unit"><a href="unit4.html">Unit 4. Dynamics and design</a></p><ul>
+</ul></nav>
+<main><div class="hero"><p class="kicker">UNIT 2 · 2.16 – 3.11 · ASPEN PLUS</p><h1>Flowsheet-scale models: chemical process simulation</h1></div><p>Unit 2 uses Aspen Plus rather than Python. Notes for the Aspen classes will be posted here before the unit starts; the 3.11 workshop compares Aspen with the Python recycle model from <a href="lessons/06-inert-purge.html">1.28</a>.</p><table class="sched"><thead><tr><th>Date</th><th>Class</th></tr></thead><tbody><tr><td class='d'>T&nbsp;2.16</td><td>The simulator as a model; Aspen Plus basics<div class='mmc-s'><b>Check:</b> which assumptions are hidden in the defaults?</div></td></tr><tr><td class='d'>R&nbsp;2.18</td><td>Workshop: mixers, splitters, and stream specifications<div class='mmc-s'><b>Check:</b> hand balance matches Aspen</div></td></tr><tr><td class='d'>T&nbsp;2.23</td><td>Heaters, coolers, flash, and property methods<div class='mmc-s'><b>Check:</b> ideal versus activity-coefficient models</div></td></tr><tr><td class='d'>R&nbsp;2.25</td><td>Workshop: RStoic, REquil, and RCSTR as assumptions<div class='mmc-s'><b>Check:</b> is equilibrium a fair assumption here?</div></td></tr><tr><td class='d'>T&nbsp;3.2</td><td>Distillation: shortcut and rigorous models<div class='mmc-s'><b>Check:</b> when is the shortcut model good enough?</div></td></tr><tr><td class='d'>R&nbsp;3.4</td><td>Workshop: recycle and tear streams<div class='mmc-s'><b>Check:</b> closure of the overall balance (links to 1.26)</div></td></tr><tr><td class='d'>T&nbsp;3.9</td><td>Sensitivity analysis, design specs, and calculator blocks<div class='mmc-s'><b>Check:</b> product purity versus energy consumption</div></td></tr><tr><td class='d'>R&nbsp;3.11</td><td>Workshop: Aspen versus the 1.28 Python recycle model<div class='mmc-s'><b>Check:</b> reconcile differences by naming the assumptions</div></td></tr><tr class='ev'><td class='d'>3.15–3.19</td><td><b>Spring break, no class</b></td></tr></tbody></table></main></div>
+<footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>
+</body></html>

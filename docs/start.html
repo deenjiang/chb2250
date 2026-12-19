@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started · ChBE 2250</title>
+<meta name="claude:search" content="Course notes for ChBE 2250, Modeling and Simulation in Chemical Engineering, Spring 2027: Python lessons built around chemical engineering models, each with a downloadable Jupyter notebook. Covers numerical error, quadrature, linear material balances, recycle iteration, root finding, equations of state, and the adiabatic CSTR.">
+<link rel="stylesheet" href="static/style.css">
+</head><body>
+<header class="bar"><a class="brand" href="index.html">
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
+<a class="lab" href="https://lab.dev.vanderbilt.edu/jiang-lab/teaching/">Jiang Lab</a></header>
+<div class="wrap"><nav class="side"><ul class="top"><li><a href="index.html">Home</a></li><li><a class="on" href="start.html">Getting started</a></li><li><a href="primer.html">Python primer</a></li><li><a href="reference.html">Method guide</a></li></ul>
+<p class="unit"><a href="unit1.html">Unit 1. Algebraic models</a></p><ul>
+<li><a href="lessons/01-numbers-and-error.html"><span class="d">1.12</span> Python, Jupyter, and numerical error</a></li>
+<li><a href="lessons/02-quadrature.html"><span class="d">1.14</span> Heater duty and numerical integration</a></li>
+<li><a href="lessons/03-linear-balances.html"><span class="d">1.19</span> Material balances as linear systems</a></li>
+<li><a href="lessons/04-rank-and-specification.html"><span class="d">1.21</span> Under- and over-specified separation trains</a></li>
+<li><a href="lessons/05-recycle-iteration.html"><span class="d">1.26</span> Recycle, tear streams, and iteration</a></li>
+<li><a href="lessons/06-inert-purge.html"><span class="d">1.28</span> Inert buildup and purge</a></li>
+<li><a href="lessons/07-root-finding.html"><span class="d">2.2</span> Real gases and root finding</a></li>
+<li><a href="lessons/08-van-der-waals.html"><span class="d">2.4</span> Molar volume from the van der Waals equation</a></li>
+<li><a href="lessons/09-adiabatic-cstr.html"><span class="d">2.9</span> The adiabatic CSTR and Newton's method in several variables</a></li>
+</ul>
+<p class="unit"><a href="unit2.html">Unit 2. Aspen Plus</a></p><ul>
+</ul>
+<p class="unit"><a href="unit3.html">Unit 3. Models meet data</a></p><ul>
+</ul>
+<p class="unit"><a href="unit4.html">Unit 4. Dynamics and design</a></p><ul>
+</ul></nav>
+<main><div class="hero"><p class="kicker">BEFORE THE FIRST CLASS</p><h1>Getting started: Anaconda, Jupyter, and the model card</h1></div><h2>1. Install Anaconda</h2>
+<p>Anaconda is a free Python distribution that includes everything this course uses: Python 3, JupyterLab, NumPy, SciPy, and Matplotlib.</p>
+<ol>
+<li>Download the installer for your computer (Mac or Windows) from <a href="https://www.anaconda.com/download">anaconda.com/download</a>. Choose the graphical installer.</li>
+<li>Run it and accept the defaults ("Just Me" is fine). It needs about 5 GB of disk space.</li>
+<li>Open <strong>Anaconda Navigator</strong> and launch <strong>JupyterLab</strong>. (Or open a terminal, Anaconda Prompt on Windows, and type <code>jupyter lab</code>.)</li>
+</ol>
+<p>JupyterLab opens in your web browser, but it runs on your own computer: your files stay on your laptop, and no internet connection is needed once it is installed.</p>
+<blockquote class="call note"><p><strong>Note:</strong> if you already have Python from another source, you may use it, but make sure NumPy, SciPy, Matplotlib, and JupyterLab are installed and reasonably current. In class we will assume Anaconda.</p>
+</blockquote>
+<h2>2. Check that everything works</h2>
+<p>Create a new notebook (File → New → Notebook, Python 3 kernel), paste the following into a cell, and press <strong>Shift+Enter</strong>:</p>
+<pre><code>import sys, numpy, scipy, matplotlib
+print(&quot;Python    &quot;, sys.version.split()[0])
+print(&quot;NumPy     &quot;, numpy.__version__)
+print(&quot;SciPy     &quot;, scipy.__version__)
+print(&quot;Matplotlib&quot;, matplotlib.__version__)
+
+import matplotlib.pyplot as plt
+x = numpy.linspace(0, 2*numpy.pi, 100)
+plt.plot(x, numpy.sin(x)); plt.show()
+</code></pre>
+<p>You should see four version numbers (Python 3.11 or newer, SciPy 1.11 or newer) and a sine wave. If not, come to office hours or contact IT <strong>before</strong> the first class: every class includes computing.</p>
+<h2>3. Organize your files</h2>
+<p>Make one folder for the course, for example <code>ChBE2250</code>, with a subfolder for lessons and one for homework. Download each lesson notebook with the <strong>Download notebook</strong> button at the top of its page and save it in the lessons folder. Open it from JupyterLab's file browser.</p>
+<p>Run the cells in order from the top. If you edit a cell, re-run it and everything below it. When results look strange, <strong>Kernel → Restart Kernel and Run All Cells</strong> reproduces the notebook from scratch: your homework must survive this test.</p>
+<h2>4. The model card: how homework is written</h2>
+<p>Homework is submitted as a reproducible Jupyter notebook (<code>.ipynb</code>, plus an <code>.html</code> export: File → Save and Export Notebook As → HTML) organized as a <strong>model card</strong>, with the six protocol headings as the section titles:</p>
+<pre><code># Problem N: &lt;short title&gt;
+
+## 1. Phenomenon and question
+What is happening physically? What must the model predict, in what units?
+
+## 2. System boundary
+Sketch or describe the control volume. List every stream or flux that crosses it.
+
+## 3. Balances
+Write the balances. Count unknowns and independent equations (degrees of freedom).
+
+## 4. Constitutive relations and assumptions
+List each relation (rate law, equation of state, property correlation) with its source,
+and justify each assumption (order of magnitude, time scales, reduced variables...).
+
+## 5. Solve
+State the mathematical structure (integral, linear system, nonlinear equation, ODE, ...)
+and the method. Code goes here, with units in comments.
+
+## 6. Evaluate
+Units; limiting cases; conservation; step-size or tolerance convergence; sensitivity;
+comparison with data. State whether the model can be trusted, and if not, what to change.
+</code></pre>
+<p>Homework is graded on all six steps, not only the final answer.</p>
+<h2>5. Habits that save time</h2>
+<ul>
+<li><strong>Name variables after the physics</strong> (<code>T_in</code>, <code>n_dot</code>, <code>cp</code>), and write the units in a comment where each is defined.</li>
+<li><strong>Use SI or a consistent set of units</strong> throughout a calculation, and convert only for printing.</li>
+<li><strong>Print results with units and sensible digits</strong>: <code>print(f"Q = {Q:.1f} kW")</code>.</li>
+<li><strong>Plot early.</strong> A plot of the function before you solve, or of the solution before you trust it, catches most mistakes.</li>
+<li><strong>Restart and run all</strong> before you submit anything.</li>
+</ul></main></div>
+<footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>
+</body></html>

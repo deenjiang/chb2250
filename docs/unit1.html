@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steady-state lumped models: algebraic equations and quadrature · ChBE 2250</title>
+<meta name="claude:search" content="Course notes for ChBE 2250, Modeling and Simulation in Chemical Engineering, Spring 2027: Python lessons built around chemical engineering models, each with a downloadable Jupyter notebook. Covers numerical error, quadrature, linear material balances, recycle iteration, root finding, equations of state, and the adiabatic CSTR.">
+<link rel="stylesheet" href="static/style.css">
+</head><body>
+<header class="bar"><a class="brand" href="index.html">
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
+<a class="lab" href="https://lab.dev.vanderbilt.edu/jiang-lab/teaching/">Jiang Lab</a></header>
+<div class="wrap"><nav class="side"><ul class="top"><li><a href="index.html">Home</a></li><li><a href="start.html">Getting started</a></li><li><a href="primer.html">Python primer</a></li><li><a href="reference.html">Method guide</a></li></ul>
+<p class="unit"><a class="on" href="unit1.html">Unit 1. Algebraic models</a></p><ul>
+<li><a href="lessons/01-numbers-and-error.html"><span class="d">1.12</span> Python, Jupyter, and numerical error</a></li>
+<li><a href="lessons/02-quadrature.html"><span class="d">1.14</span> Heater duty and numerical integration</a></li>
+<li><a href="lessons/03-linear-balances.html"><span class="d">1.19</span> Material balances as linear systems</a></li>
+<li><a href="lessons/04-rank-and-specification.html"><span class="d">1.21</span> Under- and over-specified separation trains</a></li>
+<li><a href="lessons/05-recycle-iteration.html"><span class="d">1.26</span> Recycle, tear streams, and iteration</a></li>
+<li><a href="lessons/06-inert-purge.html"><span class="d">1.28</span> Inert buildup and purge</a></li>
+<li><a href="lessons/07-root-finding.html"><span class="d">2.2</span> Real gases and root finding</a></li>
+<li><a href="lessons/08-van-der-waals.html"><span class="d">2.4</span> Molar volume from the van der Waals equation</a></li>
+<li><a href="lessons/09-adiabatic-cstr.html"><span class="d">2.9</span> The adiabatic CSTR and Newton's method in several variables</a></li>
+</ul>
+<p class="unit"><a href="unit2.html">Unit 2. Aspen Plus</a></p><ul>
+</ul>
+<p class="unit"><a href="unit3.html">Unit 3. Models meet data</a></p><ul>
+</ul>
+<p class="unit"><a href="unit4.html">Unit 4. Dynamics and design</a></p><ul>
+</ul></nav>
+<main><div class="hero"><p class="kicker">UNIT 1 · 1.12 – 2.9 · PYTHON (NUMPY, SCIPY)</p><h1>Steady-state lumped models: algebraic equations and quadrature</h1></div><p>Unit 1 builds steady-state models of single units and small flowsheets. Each model leads to a different kind of algebraic problem, and each problem introduces the numerical method it needs: quadrature for energy balances with temperature-dependent properties, linear systems for material balances, fixed-point iteration for recycle, and nonlinear root finding for equations of state and reactors.</p>
+<table>
+<thead>
+<tr>
+<th>Mathematical structure</th>
+<th>First met</th>
+<th>Methods</th>
+<th>SciPy / NumPy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Integral</td>
+<td>1.14 heater duty</td>
+<td>trapezoid, Simpson, adaptive quadrature</td>
+<td><code>integrate.trapezoid</code>, <code>simpson</code>, <code>quad</code></td>
+</tr>
+<tr>
+<td>Linear system <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi><mi>&#x1D431;</mi><mo>&#x0003D;</mo><mi>&#x1D41B;</mi></mrow></math></td>
+<td>1.19 separation train</td>
+<td>Gaussian elimination, LU, rank, SVD</td>
+<td><code>np.linalg.solve</code>, <code>scipy.linalg.lu_factor</code>, <code>matrix_rank</code></td>
+</tr>
+<tr>
+<td>Fixed point <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x1D431;</mi><mo>&#x0003D;</mo><mi>&#x1D420;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D431;</mi><mo stretchy="false">&#x00029;</mo></mrow></math></td>
+<td>1.26 recycle</td>
+<td>successive substitution, Jacobi, Gauss–Seidel, Wegstein</td>
+<td>(write your own)</td>
+</tr>
+<tr>
+<td>One nonlinear equation</td>
+<td>2.2 real gas</td>
+<td>bisection, secant, Newton, Brent</td>
+<td><code>optimize.brentq</code>, <code>optimize.newton</code></td>
+</tr>
+<tr>
+<td>Nonlinear system <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x1D41F;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D431;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mrow><mn mathvariant="bold">0</mn></mrow></mrow></math></td>
+<td>2.9 adiabatic CSTR</td>
+<td>multivariate Newton, finite-difference Jacobian</td>
+<td><code>optimize.fsolve</code>, <code>optimize.root</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Midterm 1</strong> (Thursday 2.11) covers this unit. It emphasizes model formulation, method selection, and evaluation, with little or no coding.</p>
+<h2>Classes</h2><table class="sched"><thead><tr><th>Date</th><th>Class</th></tr></thead><tbody><tr><td class='d'>T&nbsp;1.12</td><td><a href="lessons/01-numbers-and-error.html">Python, Jupyter, and numerical error</a><div class='mmc-s'><b>Model:</b> why model: the six-step protocol <b>Method:</b> Python and Jupyter with Anaconda; floating-point, round-off, and truncation error <b>Check:</b> the error of a finite difference has a best step size</div></td></tr><tr><td class='d'>R&nbsp;1.14</td><td><a href="lessons/02-quadrature.html">Heater duty and numerical integration</a><div class='mmc-s'><b>Model:</b> heater energy balance with temperature-dependent heat capacity <b>Method:</b> trapezoidal and Simpson's rules, error order <b>Check:</b> constant-heat-capacity limit; step-size convergence</div></td></tr><tr><td class='d'>T&nbsp;1.19</td><td><a href="lessons/03-linear-balances.html">Material balances as linear systems</a><div class='mmc-s'><b>Model:</b> multi-unit material balances; choosing boundaries; degree-of-freedom analysis <b>Method:</b> Gaussian elimination and LU decomposition <b>Check:</b> overall and unit balances agree</div></td></tr><tr><td class='d'>R&nbsp;1.21</td><td><a href="lessons/04-rank-and-specification.html">Under- and over-specified separation trains</a><div class='mmc-s'><b>Model:</b> separation train with under- and over-specified cases <b>Method:</b> rank of the balance matrix <b>Check:</b> a singular matrix means a missing or redundant specification</div></td></tr><tr><td class='d'>T&nbsp;1.26</td><td><a href="lessons/05-recycle-iteration.html">Recycle, tear streams, and iteration</a><div class='mmc-s'><b>Model:</b> recycle and purge; tear-stream iteration <b>Method:</b> conditioning, iterative solvers, eigenvalues of the iteration <b>Check:</b> why does successive substitution slow down at high recycle?</div></td></tr><tr><td class='d'>R&nbsp;1.28</td><td><a href="lessons/06-inert-purge.html">Inert buildup and purge</a><div class='mmc-s'><b>Model:</b> inert buildup with purge <b>Method:</b> nonlinear recycle loop solved by tearing and by fsolve <b>Check:</b> purge fraction limits (0 and 1)</div></td></tr><tr><td class='d'>T&nbsp;2.2</td><td><a href="lessons/07-root-finding.html">Real gases and root finding</a><div class='mmc-s'><b>Model:</b> real-gas behavior: when does the ideal-gas assumption fail? <b>Method:</b> bisection, secant, and Newton methods; convergence rates and failure modes <b>Check:</b> reduced temperature and pressure justify the equation of state</div></td></tr><tr><td class='d'>R&nbsp;2.4</td><td><a href="lessons/08-van-der-waals.html">Molar volume from the van der Waals equation</a><div class='mmc-s'><b>Model:</b> molar volume from the van der Waals equation across T and P <b>Method:</b> cubic roots, brentq, and continuation <b>Check:</b> choose the physical root; compare with ideal gas</div></td></tr><tr><td class='d'>T&nbsp;2.9</td><td><a href="lessons/09-adiabatic-cstr.html">The adiabatic CSTR and Newton&#x27;s method in several variables</a><div class='mmc-s'><b>Model:</b> adiabatic CSTR: coupled mass and energy balances with Arrhenius kinetics <b>Method:</b> multivariate Newton and Jacobians, finite-difference Jacobians <b>Check:</b> multiple steady states; which initial guess finds which one?</div></td></tr><tr class='ev'><td class='d'>R 2.11</td><td><b>Midterm 1 (Unit 1)</b></td></tr></tbody></table></main></div>
+<footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>
+</body></html>

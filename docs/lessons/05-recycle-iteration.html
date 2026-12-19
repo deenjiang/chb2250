@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recycle, tear streams, and iteration · ChBE 2250</title>
+<meta name="claude:search" content="Course notes for ChBE 2250, Modeling and Simulation in Chemical Engineering, Spring 2027: Python lessons built around chemical engineering models, each with a downloadable Jupyter notebook. Covers numerical error, quadrature, linear material balances, recycle iteration, root finding, equations of state, and the adiabatic CSTR.">
+<link rel="stylesheet" href="../static/style.css">
+</head><body>
+<header class="bar"><a class="brand" href="../index.html">
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
+<a class="lab" href="https://lab.dev.vanderbilt.edu/jiang-lab/teaching/">Jiang Lab</a></header>
+<div class="wrap"><nav class="side"><ul class="top"><li><a href="../index.html">Home</a></li><li><a href="../start.html">Getting started</a></li><li><a href="../primer.html">Python primer</a></li><li><a href="../reference.html">Method guide</a></li></ul>
+<p class="unit"><a href="../unit1.html">Unit 1. Algebraic models</a></p><ul>
+<li><a href="../lessons/01-numbers-and-error.html"><span class="d">1.12</span> Python, Jupyter, and numerical error</a></li>
+<li><a href="../lessons/02-quadrature.html"><span class="d">1.14</span> Heater duty and numerical integration</a></li>
+<li><a href="../lessons/03-linear-balances.html"><span class="d">1.19</span> Material balances as linear systems</a></li>
+<li><a href="../lessons/04-rank-and-specification.html"><span class="d">1.21</span> Under- and over-specified separation trains</a></li>
+<li><a class="on" href="../lessons/05-recycle-iteration.html"><span class="d">1.26</span> Recycle, tear streams, and iteration</a></li>
+<li><a href="../lessons/06-inert-purge.html"><span class="d">1.28</span> Inert buildup and purge</a></li>
+<li><a href="../lessons/07-root-finding.html"><span class="d">2.2</span> Real gases and root finding</a></li>
+<li><a href="../lessons/08-van-der-waals.html"><span class="d">2.4</span> Molar volume from the van der Waals equation</a></li>
+<li><a href="../lessons/09-adiabatic-cstr.html"><span class="d">2.9</span> The adiabatic CSTR and Newton's method in several variables</a></li>
+</ul>
+<p class="unit"><a href="../unit2.html">Unit 2. Aspen Plus</a></p><ul>
+</ul>
+<p class="unit"><a href="../unit3.html">Unit 3. Models meet data</a></p><ul>
+</ul>
+<p class="unit"><a href="../unit4.html">Unit 4. Dynamics and design</a></p><ul>
+</ul></nav>
+<main><div class="hero"><p class="kicker">UNIT 1 · T 1.26 · CLASS 5</p>
+<h1>Recycle, tear streams, and iteration</h1><dl class="mmc"><dt>Model</dt><dd>recycle and purge; tear-stream iteration</dd><dt>Method</dt><dd>conditioning, iterative solvers, eigenvalues of the iteration</dd><dt>Check</dt><dd>why does successive substitution slow down at high recycle?</dd></dl><p class="nb"><a class="btn" href="../notebooks/05-recycle-iteration.ipynb" download>Download notebook (.ipynb)</a></p></div><h2>The model</h2>
+<blockquote class="call model"><p><strong>Model: reactor with recycle</strong></p>
+<p><strong>Phenomenon and question.</strong> Fresh feed <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>F</mi><mn>0</mn></msub></mrow></math> = 100 mol/h of A enters a mixer, then a reactor where A → B with single-pass conversion <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>X</mi></mrow></math>. A separator sends most of the unreacted A (fraction <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>s</mi><mi>A</mi></msub></mrow></math>) and a little B (fraction <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>s</mi><mi>B</mi></msub></mrow></math>) back to the mixer as the recycle <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>R</mi></mrow></math>; the rest leaves as product. What is the recycle flow, and how does it depend on the conversion?</p>
+<p><strong>Assumptions.</strong> Steady state; fixed single-pass conversion; fixed separator split fractions (each species splits independently of the others).</p>
+</blockquote>
+<p>A <strong>process simulator</strong> solves this the way you would by hand: unit by unit, in the direction of flow (<strong>sequential modular</strong> approach). The recycle is a problem because the mixer needs <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>R</mi></mrow></math> before the separator has computed it. The fix: <strong>tear</strong> the recycle stream. Guess <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>R</mi></mrow></math>, calculate around the loop, get a new <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>R</mi></mrow></math>, repeat.</p>
+<div class="cell"><pre class="code"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">matplotlib.pyplot</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">plt</span>
+
+<span class="n">F0</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">100.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">])</span>      <span class="c1"># fresh feed: A, B (mol/h)</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">loop</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">X</span><span class="o">=</span><span class="mf">0.25</span><span class="p">,</span> <span class="n">sA</span><span class="o">=</span><span class="mf">0.98</span><span class="p">,</span> <span class="n">sB</span><span class="o">=</span><span class="mf">0.05</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""One pass around the flowsheet: guess recycle R -&gt; computed recycle."""</span>
+    <span class="n">M</span> <span class="o">=</span> <span class="n">F0</span> <span class="o">+</span> <span class="n">R</span>                               <span class="c1"># mixer</span>
+    <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">X</span><span class="p">)</span><span class="o">*</span><span class="n">M</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">M</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">X</span><span class="o">*</span><span class="n">M</span><span class="p">[</span><span class="mi">0</span><span class="p">]])</span>   <span class="c1"># reactor: A -&gt; B</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">sA</span><span class="o">*</span><span class="n">out</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">sB</span><span class="o">*</span><span class="n">out</span><span class="p">[</span><span class="mi">1</span><span class="p">]])</span>  <span class="c1"># separator: recycle fractions</span>
+
+<span class="n">R</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">200</span><span class="p">):</span>
+    <span class="n">R_new</span> <span class="o">=</span> <span class="n">loop</span><span class="p">(</span><span class="n">R</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">R_new</span> <span class="o">-</span> <span class="n">R</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-8</span> <span class="o">*</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">R_new</span><span class="p">)):</span>
+        <span class="k">break</span>
+    <span class="n">R</span> <span class="o">=</span> <span class="n">R_new</span>
+<span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"converged in </span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2"> iterations: recycle A = </span><span class="si">{</span><span class="n">R_new</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">, B = </span><span class="si">{</span><span class="n">R_new</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2"> mol/h"</span><span class="p">)</span>
+</pre><pre class="out">converged in 57 iterations: recycle A = 277.3585, B = 4.9652 mol/h</pre></div>
+<p>This is <strong>successive substitution</strong>, also called direct substitution or fixed-point iteration: <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x1D411;</mi><mrow><mi>k</mi><mo>&#x0002B;</mo><mn>1</mn></mrow></msub><mo>&#x0003D;</mo><mi>&#x1D420;</mi><mo stretchy="false">&#x00028;</mo><msub><mi>&#x1D411;</mi><mi>k</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math>.</p>
+<h2>Method: why the iteration converges, and how fast</h2>
+<p>With fixed conversion and split fractions, every unit is linear, so the loop function is</p>
+<div class="m"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>&#x1D420;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D411;</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mi>G</mi><mi>&#x1D411;</mi><mo>&#x0002B;</mo><mi>&#x1D41C;</mi><mo>&#x0002E;</mo></mrow></math></div>
+
+<p>The error <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x1D41E;</mi><mi>k</mi></msub><mo>&#x0003D;</mo><msub><mi>&#x1D411;</mi><mi>k</mi></msub><mo>&#x02212;</mo><msup><mi>&#x1D411;</mi><mo>&#x0002A;</mo></msup></mrow></math> obeys <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x1D41E;</mi><mrow><mi>k</mi><mo>&#x0002B;</mo><mn>1</mn></mrow></msub><mo>&#x0003D;</mo><mi>G</mi><mspace width="0.167em" /><msub><mi>&#x1D41E;</mi><mi>k</mi></msub></mrow></math>, so <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x1D41E;</mi><mi>k</mi></msub><mo>&#x0003D;</mo><msup><mi>G</mi><mi>k</mi></msup><msub><mi>&#x1D41E;</mi><mn>0</mn></msub></mrow></math>. Write <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x1D41E;</mi><mn>0</mn></msub></mrow></math> in terms of the eigenvectors of <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>G</mi></mrow></math>: each component is multiplied by its eigenvalue <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x003BB;</mi><mi>i</mi></msub></mrow></math> every pass. Hence</p>
+<ul>
+<li>the iteration converges for every starting guess if and only if the <strong>spectral radius</strong> <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003C1;</mi><mo stretchy="false">&#x00028;</mo><mi>G</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><msub><mo>max</mo><mi>i</mi></msub><mo stretchy="false">&#x0007C;</mo><msub><mi>&#x003BB;</mi><mi>i</mi></msub><mo stretchy="false">&#x0007C;</mo><mo>&#x0003C;</mo><mn>1</mn></mrow></math>;</li>
+<li>the error shrinks by about a factor <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003C1;</mi></mrow></math> per iteration, so reducing it by a factor <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msup><mn>10</mn><mrow><mo>&#x02212;</mo><mi>m</mi></mrow></msup></mrow></math> takes about <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>m</mi><mo>&#x0002F;</mo><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x0002F;</mo><mi>&#x003C1;</mi><mo stretchy="false">&#x00029;</mo></mrow></math> iterations.</li>
+</ul>
+<p>For this loop <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>G</mi></mrow></math> can be written down by tracing a unit of A and B around the loop:</p>
+<div class="m"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><mi>G</mi><mo>&#x0003D;</mo><mo>&#x00028;</mo><mtable><mtr><mtd><msub><mi>s</mi><mi>A</mi></msub><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>X</mi><mo stretchy="false">&#x00029;</mo></mtd><mtd><mn>0</mn></mtd></mtr><mtr><mtd><msub><mi>s</mi><mi>B</mi></msub><mi>X</mi></mtd><mtd><msub><mi>s</mi><mi>B</mi></msub></mtd></mtr></mtable><mo>&#x00029;</mo><mo>&#x0002C;</mo><mspace width="2em" /><msub><mi>&#x003BB;</mi><mn>1</mn></msub><mo>&#x0003D;</mo><msub><mi>s</mi><mi>A</mi></msub><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>X</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0002C;</mo><mspace width="1em" /><msub><mi>&#x003BB;</mi><mn>2</mn></msub><mo>&#x0003D;</mo><msub><mi>s</mi><mi>B</mi></msub><mo>&#x0002E;</mo></mrow></math></div>
+
+<p><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x003BB;</mi><mn>1</mn></msub></mrow></math> has a physical meaning: the fraction of the A entering the reactor that comes back to it. For a general flowsheet we do not need the formula; we can measure <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>G</mi></mrow></math> column by column, by perturbing one tear variable at a time:</p>
+<div class="cell"><pre class="code"><span class="k">def</span><span class="w"> </span><span class="nf">loop_matrix</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Columns of G from unit perturbations (exact for a linear loop)."""</span>
+    <span class="n">c</span> <span class="o">=</span> <span class="n">g</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">n</span><span class="p">),</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">column_stack</span><span class="p">([</span><span class="n">g</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">eye</span><span class="p">(</span><span class="n">n</span><span class="p">)[</span><span class="n">j</span><span class="p">],</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span> <span class="o">-</span> <span class="n">c</span> <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span><span class="p">)]),</span> <span class="n">c</span>
+
+<span class="n">G</span><span class="p">,</span> <span class="n">c</span> <span class="o">=</span> <span class="n">loop_matrix</span><span class="p">(</span><span class="n">loop</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"G =</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="n">G</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"eigenvalues:"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">eigvals</span><span class="p">(</span><span class="n">G</span><span class="p">))</span>
+</pre><pre class="out">G =
+ [[0.735  0.    ]
+ [0.0125 0.05  ]]
+eigenvalues: [0.05 +0.j 0.735+0.j]</pre></div>
+<h2>Check: why does successive substitution slow down at high recycle?</h2>
+<p>Lower the conversion per pass. More A comes back, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x003BB;</mi><mn>1</mn></msub><mo>&#x0003D;</mo><msub><mi>s</mi><mi>A</mi></msub><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>X</mi><mo stretchy="false">&#x00029;</mo></mrow></math> approaches 1, and each pass removes less of the error.</p>
+<div class="cell"><pre class="code"><span class="k">def</span><span class="w"> </span><span class="nf">count_iterations</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">1e-8</span><span class="p">):</span>
+    <span class="n">R</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">100000</span><span class="p">):</span>
+        <span class="n">R_new</span> <span class="o">=</span> <span class="n">loop</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">X</span><span class="o">=</span><span class="n">X</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">R_new</span> <span class="o">-</span> <span class="n">R</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">tol</span> <span class="o">*</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">R_new</span><span class="p">)):</span>
+            <span class="k">return</span> <span class="n">k</span><span class="p">,</span> <span class="n">R_new</span>
+        <span class="n">R</span> <span class="o">=</span> <span class="n">R_new</span>
+
+<span class="n">Xs</span> <span class="o">=</span> <span class="p">[</span><span class="mf">0.5</span><span class="p">,</span> <span class="mf">0.25</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.02</span><span class="p">,</span> <span class="mf">0.01</span><span class="p">]</span>
+<span class="n">rho</span> <span class="o">=</span> <span class="p">[</span><span class="mf">0.98</span><span class="o">*</span><span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">X</span><span class="p">)</span> <span class="k">for</span> <span class="n">X</span> <span class="ow">in</span> <span class="n">Xs</span><span class="p">]</span>
+<span class="n">its</span> <span class="o">=</span> <span class="p">[</span><span class="n">count_iterations</span><span class="p">(</span><span class="n">X</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">X</span> <span class="ow">in</span> <span class="n">Xs</span><span class="p">]</span>
+<span class="n">pred</span> <span class="o">=</span> <span class="p">[</span><span class="mi">8</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">log10</span><span class="p">(</span><span class="mi">1</span><span class="o">/</span><span class="n">r</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rho</span><span class="p">]</span>
+<span class="k">for</span> <span class="n">X</span><span class="p">,</span> <span class="n">r</span><span class="p">,</span> <span class="n">k</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">Xs</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">its</span><span class="p">,</span> <span class="n">pred</span><span class="p">):</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"X = </span><span class="si">{</span><span class="n">X</span><span class="si">:</span><span class="s2">5.2f</span><span class="si">}</span><span class="s2">  rho = </span><span class="si">{</span><span class="n">r</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">  iterations = </span><span class="si">{</span><span class="n">k</span><span class="si">:</span><span class="s2">5d</span><span class="si">}</span><span class="s2">  (estimate </span><span class="si">{</span><span class="n">p</span><span class="si">:</span><span class="s2">6.0f</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+
+<span class="n">plt</span><span class="o">.</span><span class="n">semilogy</span><span class="p">(</span><span class="n">rho</span><span class="p">,</span> <span class="n">its</span><span class="p">,</span> <span class="s2">"o-"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"observed"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">semilogy</span><span class="p">(</span><span class="n">rho</span><span class="p">,</span> <span class="n">pred</span><span class="p">,</span> <span class="s2">"--"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="sa">r</span><span class="s2">"$8/\log_</span><span class="si">{10}</span><span class="s2">(1/\rho)$"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="sa">r</span><span class="s2">"spectral radius $\rho(G)$"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"iterations to 1e-8"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre><pre class="out">X =  0.50  rho = 0.4900  iterations =    26  (estimate     26)
+X =  0.25  rho = 0.7350  iterations =    57  (estimate     60)
+X =  0.10  rho = 0.8820  iterations =   131  (estimate    147)
+X =  0.05  rho = 0.9310  iterations =   222  (estimate    258)
+X =  0.02  rho = 0.9604  iterations =   377  (estimate    456)
+X =  0.01  rho = 0.9702  iterations =   494  (estimate    609)</pre>
+<figure class="plot">
+
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="429.42957pt" height="262.691141pt" viewBox="0 0 429.42957 262.691141" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-19T21:06:42.583339</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 262.691141 
+L 429.42957 262.691141 
+L 429.42957 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 65.10957 217.872 
+L 422.22957 217.872 
+L 422.22957 7.2 
+L 65.10957 7.2 
+z
+" style="fill: #ffffff"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <path d="M 88.103117 217.872 
+L 88.103117 7.2 
+" clip-path="url(#p7b6eab5566)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_2">
+      <defs>
+       <path id="m2103553378" d="M 0 0 
+L 0 3.5 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#m2103553378" x="88.103117" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="88.103117" y="235.52825" transform="rotate(-0 88.103117 235.52825)">0.5</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_3">
+      <path d="M 155.71131 217.872 
+L 155.71131 7.2 
+" clip-path="url(#p7b6eab5566)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#m2103553378" x="155.71131" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="155.71131" y="235.52825" transform="rotate(-0 155.71131 235.52825)">0.6</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_5">
+      <path d="M 223.319504 217.872 
+L 223.319504 7.2 
+" clip-path="url(#p7b6eab5566)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#m2103553378" x="223.319504" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="223.319504" y="235.52825" transform="rotate(-0 223.319504 235.52825)">0.7</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_7">
+      <path d="M 290.927698 217.872 
+L 290.927698 7.2 
+" clip-path="url(#p7b6eab5566)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_8">
+      <g>
+       <use xlink:href="#m2103553378" x="290.927698" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="290.927698" y="235.52825" transform="rotate(-0 290.927698 235.52825)">0.8</text>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_9">
+      <path d="M 358.535891 217.872 
+L 358.535891 7.2 
+" clip-path="url(#p7b6eab5566)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_10">
+      <g>
+       <use xlink:href="#m2103553378" x="358.535891" y="217.872" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="358.535891" y="235.52825" transform="rotate(-0 358.535891 235.52825)">0.9</text>
+     </g>
+    </g>
+    <g id="text_6">
+     <!-- spectral radius $\rho(G)$ -->
+     <g transform="translate(191.58457 252.83782)">
+      <text>
+       <tspan x="0" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">s</tspan>
+       <tspan x="5.806152" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">p</tspan>
+       <tspan x="12.541504" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">e</tspan>
+       <tspan x="18.95459" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">c</tspan>
+       <tspan x="25.23877" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">t</tspan>
+       <tspan x="28.837402" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">r</tspan>
+       <tspan x="32.978516" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">a</tspan>
+       <tspan x="39.155273" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">l</tspan>
+       <tspan x="41.819336" y="-0.65625" style="font-size: 11px; font-family: 'Inter'"> </tspan>
+       <tspan x="44.913086" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">r</tspan>
+       <tspan x="49.054199" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">a</tspan>
+       <tspan x="55.230957" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">d</tspan>
+       <tspan x="61.966309" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">i</tspan>
+       <tspan x="64.630371" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">u</tspan>
+       <tspan x="71.134766" y="-0.65625" style="font-size: 11px; font-family: 'Inter'">s</tspan>
+       <tspan x="76.940918" y="-0.65625" style="font-size: 11px; font-family: 'Inter'"> </tspan>
+       <tspan x="80.034668" y="-0.65625" style="font-style: oblique; font-size: 11px; font-family: 'DejaVu Sans'">ρ</tspan>
+       <tspan x="91.308594" y="-0.65625" style="font-style: oblique; font-size: 11px; font-family: 'DejaVu Sans'">G</tspan>
+       <tspan x="87.01709" y="-0.65625" style="font-size: 11px; font-family: 'DejaVu Sans'">(</tspan>
+       <tspan x="99.83252" y="-0.65625" style="font-size: 11px; font-family: 'DejaVu Sans'">)</tspan>
+      </text>
+     </g>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_11">
+      <path d="M 65.10957 126.248336 
+L 422.22957 126.248336 
+" clip-path="url(#p7b6eab5566)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_12">
+      <defs>
+       <path id="mf28584ee89" d="M 0 0 
+L -3.5 0 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#mf28584ee89" x="65.10957" y="126.248336" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <!-- $\mathdefault{10^{2}}$ -->
+      <g transform="translate(41.49957 131.576461)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_13">
+      <defs>
+       <path id="m241d853697" d="M 0 0 
+L -2 0 
+" style="stroke: #000000; stroke-width: 0.6"/>
+      </defs>
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="199.209568" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+     <g id="text_8">
+      <!-- $\mathdefault{3\times10^{1}}$ -->
+      <g transform="translate(26.37957 204.537693)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">3</tspan>
+        <tspan x="8.9375" y="-0.857" style="font-size: 11px; font-family: 'Inter'">×</tspan>
+        <tspan x="18.358398" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="22.83252" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="29.877246" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_14">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="181.775919" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+     <g id="text_9">
+      <!-- $\mathdefault{4\times10^{1}}$ -->
+      <g transform="translate(26.04957 187.104044)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">4</tspan>
+        <tspan x="9.249023" y="-0.857" style="font-size: 11px; font-family: 'Inter'">×</tspan>
+        <tspan x="18.669922" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="23.144043" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="30.18877" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_15">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="168.253331" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_16">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="157.204572" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+     <g id="text_10">
+      <!-- $\mathdefault{6\times10^{1}}$ -->
+      <g transform="translate(26.26957 162.532697)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">6</tspan>
+        <tspan x="8.964355" y="-0.857" style="font-size: 11px; font-family: 'Inter'">×</tspan>
+        <tspan x="18.385254" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="22.859375" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="29.904102" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_17">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="147.862979" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_7">
+     <g id="line2d_18">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="139.770924" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_8">
+     <g id="line2d_19">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="132.633225" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_9">
+     <g id="line2d_20">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="84.24334" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+     <g id="text_11">
+      <!-- $\mathdefault{2\times10^{2}}$ -->
+      <g transform="translate(24.83957 89.571465)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">2</tspan>
+        <tspan x="8.851562" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">×</tspan>
+        <tspan x="18.272461" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="22.746582" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="29.791309" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_10">
+     <g id="line2d_21">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="59.671993" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+     <g id="text_12">
+      <!-- $\mathdefault{3\times10^{2}}$ -->
+      <g transform="translate(24.72957 65.000118)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">3</tspan>
+        <tspan x="8.9375" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">×</tspan>
+        <tspan x="18.358398" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="22.83252" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="29.877246" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_11">
+     <g id="line2d_22">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="42.238345" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+     <g id="text_13">
+      <!-- $\mathdefault{4\times10^{2}}$ -->
+      <g transform="translate(24.50957 47.56647)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">4</tspan>
+        <tspan x="9.249023" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">×</tspan>
+        <tspan x="18.669922" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="23.144043" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="30.18877" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_12">
+     <g id="line2d_23">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="28.715756" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_13">
+     <g id="line2d_24">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="17.666997" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+     <g id="text_14">
+      <!-- $\mathdefault{6\times10^{2}}$ -->
+      <g transform="translate(24.72957 22.995122)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">6</tspan>
+        <tspan x="8.964355" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">×</tspan>
+        <tspan x="18.385254" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="22.859375" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="29.904102" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">2</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_14">
+     <g id="line2d_25">
+      <g>
+       <use xlink:href="#m241d853697" x="65.10957" y="8.325405" style="stroke: #000000; stroke-width: 0.6"/>
+      </g>
+     </g>
+    </g>
+    <g id="text_15">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="17.85625" y="112.536" transform="rotate(-90 17.85625 112.536)">iterations to 1e-8</text>
+    </g>
+   </g>
+   <g id="line2d_26">
+    <path d="M 81.342298 207.881536 
+L 246.982372 160.312966 
+L 346.366416 109.884583 
+L 379.494431 77.919082 
+L 399.37124 45.827061 
+L 405.996843 29.44736 
+" clip-path="url(#p7b6eab5566)" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+    <defs>
+     <path id="m2bb6cba171" d="M 0 3 
+C 0.795609 3 1.55874 2.683901 2.12132 2.12132 
+C 2.683901 1.55874 3 0.795609 3 0 
+C 3 -0.795609 2.683901 -1.55874 2.12132 -2.12132 
+C 1.55874 -2.683901 0.795609 -3 0 -3 
+C -0.795609 -3 -1.55874 -2.683901 -2.12132 -2.12132 
+C -2.683901 -1.55874 -3 -0.795609 -3 0 
+C -3 0.795609 -2.683901 1.55874 -2.12132 2.12132 
+C -1.55874 2.683901 -0.795609 3 0 3 
+z
+" style="stroke: #1f77b4"/>
+    </defs>
+    <g clip-path="url(#p7b6eab5566)">
+     <use xlink:href="#m2bb6cba171" x="81.342298" y="207.881536" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2bb6cba171" x="246.982372" y="160.312966" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2bb6cba171" x="346.366416" y="109.884583" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2bb6cba171" x="379.494431" y="77.919082" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2bb6cba171" x="399.37124" y="45.827061" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m2bb6cba171" x="405.996843" y="29.44736" style="fill: #1f77b4; stroke: #1f77b4"/>
+    </g>
+   </g>
+   <g id="line2d_27">
+    <path d="M 81.342298 208.296 
+L 246.982372 157.376733 
+L 346.366416 103.023252 
+L 379.494431 68.895055 
+L 399.37124 34.311757 
+L 405.996843 16.776 
+" clip-path="url(#p7b6eab5566)" style="fill: none; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #ff7f0e; stroke-width: 1.5"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 65.10957 217.872 
+L 65.10957 7.2 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 65.10957 217.872 
+L 422.22957 217.872 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="legend_1">
+    <g id="patch_5">
+     <path d="M 72.80957 53.619141 
+L 173.78957 53.619141 
+Q 175.98957 53.619141 175.98957 51.419141 
+L 175.98957 14.9 
+Q 175.98957 12.7 173.78957 12.7 
+L 72.80957 12.7 
+Q 70.60957 12.7 70.60957 14.9 
+L 70.60957 51.419141 
+Q 70.60957 53.619141 72.80957 53.619141 
+z
+" style="fill: #ffffff; opacity: 0.8; stroke: #cccccc; stroke-linejoin: miter"/>
+    </g>
+    <g id="line2d_28">
+     <path d="M 75.00957 23.90625 
+L 86.00957 23.90625 
+L 97.00957 23.90625 
+" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#m2bb6cba171" x="86.00957" y="23.90625" style="fill: #1f77b4; stroke: #1f77b4"/>
+     </g>
+    </g>
+    <g id="text_16">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="105.80957" y="27.75625" transform="rotate(-0 105.80957 27.75625)">observed</text>
+    </g>
+    <g id="line2d_29">
+     <path d="M 75.00957 42.71582 
+L 86.00957 42.71582 
+L 97.00957 42.71582 
+" style="fill: none; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #ff7f0e; stroke-width: 1.5"/>
+    </g>
+    <g id="text_17">
+     <!-- $8/\log_{10}(1/\rho)$ -->
+     <g transform="translate(105.80957 46.56582)">
+      <text>
+       <tspan x="0" y="-0.640625" style="font-size: 11px; font-family: 'DejaVu Sans'">8</tspan>
+       <tspan x="6.998535" y="-0.640625" style="font-size: 11px; font-family: 'DejaVu Sans'">/</tspan>
+       <tspan x="10.70459" y="-0.640625" style="font-size: 11px; font-family: 'DejaVu Sans'">l</tspan>
+       <tspan x="13.760742" y="-0.640625" style="font-size: 11px; font-family: 'DejaVu Sans'">o</tspan>
+       <tspan x="20.490723" y="-0.640625" style="font-size: 11px; font-family: 'DejaVu Sans'">g</tspan>
+       <tspan x="39.463073" y="-0.640625" style="font-size: 11px; font-family: 'DejaVu Sans'">(</tspan>
+       <tspan x="43.754577" y="-0.640625" style="font-size: 11px; font-family: 'DejaVu Sans'">1</tspan>
+       <tspan x="50.753112" y="-0.640625" style="font-size: 11px; font-family: 'DejaVu Sans'">/</tspan>
+       <tspan x="61.441588" y="-0.640625" style="font-size: 11px; font-family: 'DejaVu Sans'">)</tspan>
+       <tspan x="27.578418" y="1.00937" style="font-size: 7.7px; font-family: 'DejaVu Sans'">1</tspan>
+       <tspan x="32.477393" y="1.00937" style="font-size: 7.7px; font-family: 'DejaVu Sans'">0</tspan>
+       <tspan x="54.459167" y="-0.640625" style="font-style: oblique; font-size: 11px; font-family: 'DejaVu Sans'">ρ</tspan>
+      </text>
+     </g>
+    </g>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p7b6eab5566">
+   <rect x="65.10957" y="7.2" width="357.12" height="210.672"/>
+  </clipPath>
+ </defs>
+</svg>
+</figure></div>
+<p>At 1% conversion per pass the recycle is more than 30 times the fresh feed and successive substitution needs about 500 passes. The estimate <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mn>8</mn><mo>&#x0002F;</mo><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x0002F;</mo><mi>&#x003C1;</mi><mo stretchy="false">&#x00029;</mo></mrow></math> is slightly pessimistic because the stopping test is relative to the (large) recycle flow. In a simulator each "pass" may involve a distillation column, so this matters.</p>
+<blockquote class="call check"><p><strong>Check:</strong> the converged recycle must satisfy the overall balance. All A that enters must leave as A in the product or be converted to B: <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>F</mi><mn>0</mn></msub><mo>&#x0003D;</mo><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><msub><mi>s</mi><mi>A</mi></msub><mo stretchy="false">&#x00029;</mo><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>X</mi><mo stretchy="false">&#x00029;</mo><msub><mi>M</mi><mi>A</mi></msub><mo>&#x0002B;</mo><mi>X</mi><msub><mi>M</mi><mi>A</mi></msub></mrow></math> where <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>M</mi><mi>A</mi></msub><mo>&#x0003D;</mo><msub><mi>F</mi><mn>0</mn></msub><mo>&#x0002B;</mo><msub><mi>R</mi><mi>A</mi></msub></mrow></math>. Verify this for <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>X</mi><mo>&#x0003D;</mo><mn>0.01</mn></mrow></math>.</p>
+</blockquote>
+<h2>Conditioning: the direct solution and its sensitivity</h2>
+<p>Because the loop is linear, we can skip the iteration and solve <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo stretchy="false">&#x00028;</mo><mi>I</mi><mo>&#x02212;</mo><mi>G</mi><mo stretchy="false">&#x00029;</mo><mi>&#x1D411;</mi><mo>&#x0003D;</mo><mi>&#x1D41C;</mi></mrow></math> directly. That only works for linear units; real simulators iterate because the units are nonlinear. But the matrix <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>I</mi><mo>&#x02212;</mo><mi>G</mi></mrow></math> tells us something useful: as <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003C1;</mi><mo>&#x02192;</mo><mn>1</mn></mrow></math> it approaches singular, and its <strong>condition number</strong> grows.</p>
+<div class="cell"><pre class="code"><span class="k">for</span> <span class="n">X</span> <span class="ow">in</span> <span class="p">[</span><span class="mf">0.25</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.001</span><span class="p">]:</span>
+    <span class="n">G</span><span class="p">,</span> <span class="n">c</span> <span class="o">=</span> <span class="n">loop_matrix</span><span class="p">(</span><span class="n">loop</span><span class="p">,</span> <span class="n">X</span><span class="o">=</span><span class="n">X</span><span class="p">)</span>
+    <span class="n">R</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">solve</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">eye</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span> <span class="o">-</span> <span class="n">G</span><span class="p">,</span> <span class="n">c</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"X = </span><span class="si">{</span><span class="n">X</span><span class="si">:</span><span class="s2">6.3f</span><span class="si">}</span><span class="s2">   recycle A = </span><span class="si">{</span><span class="n">R</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">9.1f</span><span class="si">}</span><span class="s2"> mol/h   cond(I - G) = </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">cond</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">eye</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">G</span><span class="p">)</span><span class="si">:</span><span class="s2">8.1f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</pre><pre class="out">X =  0.250   recycle A =     277.4 mol/h   cond(I - G) =      3.6
+X =  0.050   recycle A =    1349.3 mol/h   cond(I - G) =     13.8
+X =  0.010   recycle A =    3255.7 mol/h   cond(I - G) =     31.9
+X =  0.001   recycle A =    4666.4 mol/h   cond(I - G) =     45.3</pre></div>
+<p>The condition number <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003BA;</mi><mo stretchy="false">&#x00028;</mo><mi>A</mi><mo stretchy="false">&#x00029;</mo><mo>&#x0003D;</mo><mo fence="false" stretchy="false">&#x02016;</mo><mi>A</mi><mo fence="false" stretchy="false">&#x02016;</mo><mspace width="0.167em" /><mo fence="false" stretchy="false">&#x02016;</mo><msup><mi>A</mi><mrow><mo>&#x02212;</mo><mn>1</mn></mrow></msup><mo fence="false" stretchy="false">&#x02016;</mo></mrow></math> bounds how much a relative error in the data (here, the split fractions or the feed) can be amplified in the solution: <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo fence="false" stretchy="false">&#x02016;</mo><mi>&#x003B4;</mi><mi>&#x1D431;</mi><mo fence="false" stretchy="false">&#x02016;</mo><mo>&#x0002F;</mo><mo fence="false" stretchy="false">&#x02016;</mo><mi>&#x1D431;</mi><mo fence="false" stretchy="false">&#x02016;</mo><mo>&#x02264;</mo><mi>&#x003BA;</mi><mo fence="false" stretchy="false">&#x02016;</mo><mi>&#x003B4;</mi><mi>&#x1D41B;</mi><mo fence="false" stretchy="false">&#x02016;</mo><mo>&#x0002F;</mo><mo fence="false" stretchy="false">&#x02016;</mo><mi>&#x1D41B;</mi><mo fence="false" stretchy="false">&#x02016;</mo></mrow></math>. A high-recycle plant is ill-conditioned <em>physically</em>: a 1% change in separator performance produces a large change in the recycle flow. Slow convergence of the iteration and sensitivity of the answer are two faces of the same eigenvalue near 1.</p>
+<h2>Iterative solvers for linear systems</h2>
+<p>The same idea solves general linear systems <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi><mi>&#x1D431;</mi><mo>&#x0003D;</mo><mi>&#x1D41B;</mi></mrow></math> without elimination. Split <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi><mo>&#x0003D;</mo><mi>D</mi><mo>&#x0002B;</mo><mi>L</mi><mo>&#x0002B;</mo><mi>U</mi></mrow></math> (diagonal, strictly lower, strictly upper):</p>
+<ul>
+<li><strong>Jacobi:</strong> <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>&#x1D431;</mi><mrow><mi>k</mi><mo>&#x0002B;</mo><mn>1</mn></mrow></msub><mo>&#x0003D;</mo><msup><mi>D</mi><mrow><mo>&#x02212;</mo><mn>1</mn></mrow></msup><mo stretchy="false">&#x00028;</mo><mi>&#x1D41B;</mi><mo>&#x02212;</mo><mo stretchy="false">&#x00028;</mo><mi>L</mi><mo>&#x0002B;</mo><mi>U</mi><mo stretchy="false">&#x00029;</mo><msub><mi>&#x1D431;</mi><mi>k</mi></msub><mo stretchy="false">&#x00029;</mo></mrow></math>, iteration matrix <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x02212;</mo><msup><mi>D</mi><mrow><mo>&#x02212;</mo><mn>1</mn></mrow></msup><mo stretchy="false">&#x00028;</mo><mi>L</mi><mo>&#x0002B;</mo><mi>U</mi><mo stretchy="false">&#x00029;</mo></mrow></math>.</li>
+<li><strong>Gauss–Seidel:</strong> use each new component as soon as it is available; iteration matrix <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x02212;</mo><mo stretchy="false">&#x00028;</mo><mi>D</mi><mo>&#x0002B;</mo><mi>L</mi><msup><mo stretchy="false">&#x00029;</mo><mrow><mo>&#x02212;</mo><mn>1</mn></mrow></msup><mi>U</mi></mrow></math>.</li>
+</ul>
+<p>Both converge if <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003C1;</mi><mo stretchy="false">&#x00028;</mo><mtext>iteration&#x000A0;matrix</mtext><mo stretchy="false">&#x00029;</mo><mo>&#x0003C;</mo><mn>1</mn></mrow></math>, guaranteed when <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi></mrow></math> is strictly <strong>diagonally dominant</strong>. They pay off for very large sparse systems where elimination would fill in the zeros. Let us try them on the separation-train balances from 1.19:</p>
+<div class="cell"><pre class="code"><span class="n">A</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">0.95</span><span class="p">,</span> <span class="mf">0.03</span><span class="p">,</span> <span class="mf">0.00</span><span class="p">],</span>
+              <span class="p">[</span><span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.92</span><span class="p">,</span> <span class="mf">0.04</span><span class="p">],</span>
+              <span class="p">[</span><span class="mf">0.00</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.96</span><span class="p">]])</span>
+<span class="n">b</span> <span class="o">=</span> <span class="mi">100</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.40</span><span class="p">,</span> <span class="mf">0.35</span><span class="p">,</span> <span class="mf">0.25</span><span class="p">])</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">jacobi</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">x0</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>
+    <span class="n">D</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">(</span><span class="n">A</span><span class="p">);</span> <span class="n">x</span> <span class="o">=</span> <span class="n">x0</span><span class="o">.</span><span class="n">copy</span><span class="p">();</span> <span class="n">hist</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
+        <span class="n">x</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span> <span class="o">-</span> <span class="p">(</span><span class="n">A</span> <span class="o">@</span> <span class="n">x</span> <span class="o">-</span> <span class="n">D</span><span class="o">*</span><span class="n">x</span><span class="p">))</span> <span class="o">/</span> <span class="n">D</span>
+        <span class="n">hist</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">A</span> <span class="o">@</span> <span class="n">x</span> <span class="o">-</span> <span class="n">b</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">x</span><span class="p">,</span> <span class="n">hist</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">gauss_seidel</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">x0</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>
+    <span class="n">x</span> <span class="o">=</span> <span class="n">x0</span><span class="o">.</span><span class="n">copy</span><span class="p">();</span> <span class="n">hist</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">b</span><span class="p">)):</span>
+            <span class="n">x</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">-</span> <span class="n">A</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="p">:</span><span class="n">i</span><span class="p">]</span> <span class="o">@</span> <span class="n">x</span><span class="p">[:</span><span class="n">i</span><span class="p">]</span> <span class="o">-</span> <span class="n">A</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="n">i</span><span class="o">+</span><span class="mi">1</span><span class="p">:]</span> <span class="o">@</span> <span class="n">x</span><span class="p">[</span><span class="n">i</span><span class="o">+</span><span class="mi">1</span><span class="p">:])</span> <span class="o">/</span> <span class="n">A</span><span class="p">[</span><span class="n">i</span><span class="p">,</span> <span class="n">i</span><span class="p">]</span>
+        <span class="n">hist</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">A</span> <span class="o">@</span> <span class="n">x</span> <span class="o">-</span> <span class="n">b</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">x</span><span class="p">,</span> <span class="n">hist</span>
+
+<span class="n">xj</span><span class="p">,</span> <span class="n">hj</span> <span class="o">=</span> <span class="n">jacobi</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span> <span class="mi">15</span><span class="p">)</span>
+<span class="n">xg</span><span class="p">,</span> <span class="n">hg</span> <span class="o">=</span> <span class="n">gauss_seidel</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span> <span class="mi">15</span><span class="p">)</span>
+<span class="n">D</span><span class="p">,</span> <span class="n">L</span><span class="p">,</span> <span class="n">U</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">(</span><span class="n">A</span><span class="p">)),</span> <span class="n">np</span><span class="o">.</span><span class="n">tril</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">triu</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"rho Jacobi       ="</span><span class="p">,</span> <span class="nb">max</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">eigvals</span><span class="p">(</span><span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">solve</span><span class="p">(</span><span class="n">D</span><span class="p">,</span> <span class="n">L</span> <span class="o">+</span> <span class="n">U</span><span class="p">))))</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="s2">"rho Gauss-Seidel ="</span><span class="p">,</span> <span class="nb">max</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">eigvals</span><span class="p">(</span><span class="o">-</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">solve</span><span class="p">(</span><span class="n">D</span> <span class="o">+</span> <span class="n">L</span><span class="p">,</span> <span class="n">U</span><span class="p">))))</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">semilogy</span><span class="p">(</span><span class="n">hj</span><span class="p">,</span> <span class="s2">"o-"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Jacobi"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">semilogy</span><span class="p">(</span><span class="n">hg</span><span class="p">,</span> <span class="s2">"s-"</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"Gauss-Seidel"</span><span class="p">)</span>
+<span class="n">plt</span><span class="o">.</span><span class="n">xlabel</span><span class="p">(</span><span class="s2">"iteration"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">ylabel</span><span class="p">(</span><span class="s2">"residual norm (mol/h)"</span><span class="p">);</span> <span class="n">plt</span><span class="o">.</span><span class="n">legend</span><span class="p">();</span> <span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">()</span>
+</pre><pre class="out">rho Jacobi       = 0.0631
+rho Gauss-Seidel = 0.004</pre>
+<figure class="plot">
+
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="420.68957pt" height="263.723528pt" viewBox="0 0 420.68957 263.723528" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-19T21:06:42.744912</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M 0 263.723528 
+L 420.68957 263.723528 
+L 420.68957 0 
+L 0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 56.36957 218.904387 
+L 413.48957 218.904387 
+L 413.48957 8.232387 
+L 56.36957 8.232387 
+z
+" style="fill: #ffffff"/>
+   </g>
+   <g id="matplotlib.axis_1">
+    <g id="xtick_1">
+     <g id="line2d_1">
+      <path d="M 72.602298 218.904387 
+L 72.602298 8.232387 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_2">
+      <defs>
+       <path id="mc056216f0e" d="M 0 0 
+L 0 3.5 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#mc056216f0e" x="72.602298" y="218.904387" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_1">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="72.602298" y="236.560637" transform="rotate(-0 72.602298 236.560637)">0</text>
+     </g>
+    </g>
+    <g id="xtick_2">
+     <g id="line2d_3">
+      <path d="M 118.981518 218.904387 
+L 118.981518 8.232387 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_4">
+      <g>
+       <use xlink:href="#mc056216f0e" x="118.981518" y="218.904387" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_2">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="118.981518" y="236.560637" transform="rotate(-0 118.981518 236.560637)">2</text>
+     </g>
+    </g>
+    <g id="xtick_3">
+     <g id="line2d_5">
+      <path d="M 165.360739 218.904387 
+L 165.360739 8.232387 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_6">
+      <g>
+       <use xlink:href="#mc056216f0e" x="165.360739" y="218.904387" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_3">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="165.360739" y="236.560637" transform="rotate(-0 165.360739 236.560637)">4</text>
+     </g>
+    </g>
+    <g id="xtick_4">
+     <g id="line2d_7">
+      <path d="M 211.73996 218.904387 
+L 211.73996 8.232387 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_8">
+      <g>
+       <use xlink:href="#mc056216f0e" x="211.73996" y="218.904387" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_4">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="211.73996" y="236.560637" transform="rotate(-0 211.73996 236.560637)">6</text>
+     </g>
+    </g>
+    <g id="xtick_5">
+     <g id="line2d_9">
+      <path d="M 258.119181 218.904387 
+L 258.119181 8.232387 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_10">
+      <g>
+       <use xlink:href="#mc056216f0e" x="258.119181" y="218.904387" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_5">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="258.119181" y="236.560637" transform="rotate(-0 258.119181 236.560637)">8</text>
+     </g>
+    </g>
+    <g id="xtick_6">
+     <g id="line2d_11">
+      <path d="M 304.498401 218.904387 
+L 304.498401 8.232387 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_12">
+      <g>
+       <use xlink:href="#mc056216f0e" x="304.498401" y="218.904387" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_6">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="304.498401" y="236.560637" transform="rotate(-0 304.498401 236.560637)">10</text>
+     </g>
+    </g>
+    <g id="xtick_7">
+     <g id="line2d_13">
+      <path d="M 350.877622 218.904387 
+L 350.877622 8.232387 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_14">
+      <g>
+       <use xlink:href="#mc056216f0e" x="350.877622" y="218.904387" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_7">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="350.877622" y="236.560637" transform="rotate(-0 350.877622 236.560637)">12</text>
+     </g>
+    </g>
+    <g id="xtick_8">
+     <g id="line2d_15">
+      <path d="M 397.256843 218.904387 
+L 397.256843 8.232387 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_16">
+      <g>
+       <use xlink:href="#mc056216f0e" x="397.256843" y="218.904387" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_8">
+      <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="397.256843" y="236.560637" transform="rotate(-0 397.256843 236.560637)">14</text>
+     </g>
+    </g>
+    <g id="text_9">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="234.92957" y="253.870207" transform="rotate(-0 234.92957 253.870207)">iteration</text>
+    </g>
+   </g>
+   <g id="matplotlib.axis_2">
+    <g id="ytick_1">
+     <g id="line2d_17">
+      <path d="M 56.36957 216.341612 
+L 413.48957 216.341612 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_18">
+      <defs>
+       <path id="me936b6f710" d="M 0 0 
+L -3.5 0 
+" style="stroke: #000000; stroke-width: 0.8"/>
+      </defs>
+      <g>
+       <use xlink:href="#me936b6f710" x="56.36957" y="216.341612" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_10">
+      <!-- $\mathdefault{10^{-15}}$ -->
+      <g transform="translate(24.61957 221.669737)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">5</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_2">
+     <g id="line2d_19">
+      <path d="M 56.36957 190.864926 
+L 413.48957 190.864926 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_20">
+      <g>
+       <use xlink:href="#me936b6f710" x="56.36957" y="190.864926" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_11">
+      <!-- $\mathdefault{10^{-13}}$ -->
+      <g transform="translate(24.50957 196.193051)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">3</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_3">
+     <g id="line2d_21">
+      <path d="M 56.36957 165.38824 
+L 413.48957 165.38824 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_22">
+      <g>
+       <use xlink:href="#me936b6f710" x="56.36957" y="165.38824" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_12">
+      <!-- $\mathdefault{10^{-11}}$ -->
+      <g transform="translate(26.15957 170.716365)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+        <tspan x="19.745215" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_4">
+     <g id="line2d_23">
+      <path d="M 56.36957 139.911554 
+L 413.48957 139.911554 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_24">
+      <g>
+       <use xlink:href="#me936b6f710" x="56.36957" y="139.911554" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_13">
+      <!-- $\mathdefault{10^{-9}}$ -->
+      <g transform="translate(27.58957 145.239679)">
+       <text>
+        <tspan x="0" y="-0.758563" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.758563" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.301563" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.301563" style="font-size: 7.7px; font-family: 'Inter'">9</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_5">
+     <g id="line2d_25">
+      <path d="M 56.36957 114.434868 
+L 413.48957 114.434868 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_26">
+      <g>
+       <use xlink:href="#me936b6f710" x="56.36957" y="114.434868" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_14">
+      <!-- $\mathdefault{10^{-7}}$ -->
+      <g transform="translate(28.02957 119.762993)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">7</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_6">
+     <g id="line2d_27">
+      <path d="M 56.36957 88.958182 
+L 413.48957 88.958182 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_28">
+      <g>
+       <use xlink:href="#me936b6f710" x="56.36957" y="88.958182" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_15">
+      <!-- $\mathdefault{10^{-5}}$ -->
+      <g transform="translate(27.69957 94.286307)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">5</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_7">
+     <g id="line2d_29">
+      <path d="M 56.36957 63.481497 
+L 413.48957 63.481497 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_30">
+      <g>
+       <use xlink:href="#me936b6f710" x="56.36957" y="63.481497" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_16">
+      <!-- $\mathdefault{10^{-3}}$ -->
+      <g transform="translate(27.58957 68.809622)">
+       <text>
+        <tspan x="0" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.780438" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.323438" style="font-size: 7.7px; font-family: 'Inter'">3</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_8">
+     <g id="line2d_31">
+      <path d="M 56.36957 38.004811 
+L 413.48957 38.004811 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_32">
+      <g>
+       <use xlink:href="#me936b6f710" x="56.36957" y="38.004811" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_17">
+      <!-- $\mathdefault{10^{-1}}$ -->
+      <g transform="translate(29.23957 43.332936)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">−</tspan>
+        <tspan x="16.61333" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="ytick_9">
+     <g id="line2d_33">
+      <path d="M 56.36957 12.528125 
+L 413.48957 12.528125 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #b0b0b0; stroke-opacity: 0.3; stroke-width: 0.8; stroke-linecap: square"/>
+     </g>
+     <g id="line2d_34">
+      <g>
+       <use xlink:href="#me936b6f710" x="56.36957" y="12.528125" style="stroke: #000000; stroke-width: 0.8"/>
+      </g>
+     </g>
+     <g id="text_18">
+      <!-- $\mathdefault{10^{1}}$ -->
+      <g transform="translate(34.40957 17.85625)">
+       <text>
+        <tspan x="0" y="-0.857" style="font-size: 11px; font-family: 'Inter'">1</tspan>
+        <tspan x="4.474121" y="-0.857" style="font-size: 11px; font-family: 'Inter'">0</tspan>
+        <tspan x="11.518848" y="-5.4" style="font-size: 7.7px; font-family: 'Inter'">1</tspan>
+       </text>
+      </g>
+     </g>
+    </g>
+    <g id="text_19">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle" x="17.85625" y="113.568387" transform="rotate(-90 17.85625 113.568387)">residual norm (mol/h)</text>
+    </g>
+   </g>
+   <g id="line2d_35">
+    <path d="M 72.602298 17.808387 
+L 95.791908 33.086095 
+L 118.981518 48.380871 
+L 142.171129 63.658579 
+L 165.360739 78.953355 
+L 188.55035 94.231063 
+L 211.73996 109.525839 
+L 234.92957 124.803548 
+L 258.119181 140.098366 
+L 281.308791 155.376361 
+L 304.498401 170.670523 
+L 327.688012 185.947237 
+L 350.877622 201.041904 
+L 350.995174 264.723528 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+    <defs>
+     <path id="m28b7e3d52a" d="M 0 3 
+C 0.795609 3 1.55874 2.683901 2.12132 2.12132 
+C 2.683901 1.55874 3 0.795609 3 0 
+C 3 -0.795609 2.683901 -1.55874 2.12132 -2.12132 
+C 1.55874 -2.683901 0.795609 -3 0 -3 
+C -0.795609 -3 -1.55874 -2.683901 -2.12132 -2.12132 
+C -2.683901 -1.55874 -3 -0.795609 -3 0 
+C -3 0.795609 -2.683901 1.55874 -2.12132 2.12132 
+C -1.55874 2.683901 -0.795609 3 0 3 
+z
+" style="stroke: #1f77b4"/>
+    </defs>
+    <g clip-path="url(#p89567c4484)">
+     <use xlink:href="#m28b7e3d52a" x="72.602298" y="17.808387" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="95.791908" y="33.086095" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="118.981518" y="48.380871" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="142.171129" y="63.658579" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="165.360739" y="78.953355" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="188.55035" y="94.231063" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="211.73996" y="109.525839" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="234.92957" y="124.803548" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="258.119181" y="140.098366" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="281.308791" y="155.376361" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="304.498401" y="170.670523" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="327.688012" y="185.947237" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="350.877622" y="201.041904" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="374.067233" y="12763.609381" style="fill: #1f77b4; stroke: #1f77b4"/>
+     <use xlink:href="#m28b7e3d52a" x="397.256843" y="12763.609381" style="fill: #1f77b4; stroke: #1f77b4"/>
+    </g>
+   </g>
+   <g id="line2d_36">
+    <path d="M 72.602298 23.232676 
+L 95.791908 44.708191 
+L 118.981518 75.280675 
+L 142.171129 105.853159 
+L 165.360739 136.42565 
+L 188.55035 167.000726 
+L 211.73996 196.56252 
+L 234.92957 209.328387 
+L 258.119181 209.328387 
+L 281.308791 209.328387 
+L 304.498401 209.328387 
+L 327.688012 209.328387 
+L 350.877622 209.328387 
+L 374.067233 209.328387 
+L 397.256843 209.328387 
+" clip-path="url(#p89567c4484)" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+    <defs>
+     <path id="m85c58bcb52" d="M -3 3 
+L 3 3 
+L 3 -3 
+L -3 -3 
+z
+" style="stroke: #ff7f0e; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#p89567c4484)">
+     <use xlink:href="#m85c58bcb52" x="72.602298" y="23.232676" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="95.791908" y="44.708191" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="118.981518" y="75.280675" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="142.171129" y="105.853159" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="165.360739" y="136.42565" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="188.55035" y="167.000726" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="211.73996" y="196.56252" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="234.92957" y="209.328387" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="258.119181" y="209.328387" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="281.308791" y="209.328387" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="304.498401" y="209.328387" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="327.688012" y="209.328387" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="350.877622" y="209.328387" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="374.067233" y="209.328387" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     <use xlink:href="#m85c58bcb52" x="397.256843" y="209.328387" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="patch_3">
+    <path d="M 56.36957 218.904387 
+L 56.36957 8.232387 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 56.36957 218.904387 
+L 413.48957 218.904387 
+" style="fill: none; stroke: #000000; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
+   </g>
+   <g id="legend_1">
+    <g id="patch_5">
+     <path d="M 301.08332 54.651528 
+L 405.78957 54.651528 
+Q 407.98957 54.651528 407.98957 52.451528 
+L 407.98957 15.932387 
+Q 407.98957 13.732387 405.78957 13.732387 
+L 301.08332 13.732387 
+Q 298.88332 13.732387 298.88332 15.932387 
+L 298.88332 52.451528 
+Q 298.88332 54.651528 301.08332 54.651528 
+z
+" style="fill: #ffffff; opacity: 0.8; stroke: #cccccc; stroke-linejoin: miter"/>
+    </g>
+    <g id="line2d_37">
+     <path d="M 303.28332 24.938637 
+L 314.28332 24.938637 
+L 325.28332 24.938637 
+" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#m28b7e3d52a" x="314.28332" y="24.938637" style="fill: #1f77b4; stroke: #1f77b4"/>
+     </g>
+    </g>
+    <g id="text_20">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="334.08332" y="28.788637" transform="rotate(-0 334.08332 28.788637)">Jacobi</text>
+    </g>
+    <g id="line2d_38">
+     <path d="M 303.28332 43.748207 
+L 314.28332 43.748207 
+L 325.28332 43.748207 
+" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
+     <g>
+      <use xlink:href="#m85c58bcb52" x="314.28332" y="43.748207" style="fill: #ff7f0e; stroke: #ff7f0e; stroke-linejoin: miter"/>
+     </g>
+    </g>
+    <g id="text_21">
+     <text style="font-size: 11px; font-family: 'Inter', 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start" x="334.08332" y="47.598207" transform="rotate(-0 334.08332 47.598207)">Gauss-Seidel</text>
+    </g>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="p89567c4484">
+   <rect x="56.36957" y="8.232387" width="357.12" height="210.672"/>
+  </clipPath>
+ </defs>
+</svg>
+</figure></div>
+<p>The balance matrix is strongly diagonally dominant (each stream carries mostly one species), so both methods converge in a few iterations, and Gauss–Seidel, with a spectral radius about 15 times smaller, is much faster. The slope of each line on the semilog plot is <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>log</mi><mrow><mn>10</mn></mrow></msub><mi>&#x003C1;</mi></mrow></math>.</p>
+<h2>Accelerating the tear: Wegstein's method</h2>
+<p>Aspen Plus converges tear streams with <strong>Wegstein's method</strong> by default. For each tear variable it estimates the slope <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>s</mi></mrow></math> of <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>g</mi></mrow></math> from the last two iterates and extrapolates to where the secant line crosses <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>R</mi><mo>&#x0003D;</mo><mi>g</mi><mo stretchy="false">&#x00028;</mo><mi>R</mi><mo stretchy="false">&#x00029;</mo></mrow></math>:</p>
+<div class="m"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>R</mi><mrow><mi>k</mi><mo>&#x0002B;</mo><mn>1</mn></mrow></msub><mo>&#x0003D;</mo><mi>q</mi><mspace width="0.167em" /><msub><mi>R</mi><mi>k</mi></msub><mo>&#x0002B;</mo><mo stretchy="false">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mi>q</mi><mo stretchy="false">&#x00029;</mo><mspace width="0.167em" /><mi>g</mi><mo stretchy="false">&#x00028;</mo><msub><mi>R</mi><mi>k</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x0002C;</mo><mspace width="2em" /><mi>q</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>s</mi></mrow><mrow><mi>s</mi><mo>&#x02212;</mo><mn>1</mn></mrow></mfrac><mo>&#x0002C;</mo><mspace width="1em" /><mi>s</mi><mo>&#x0003D;</mo><mfrac><mrow><mi>g</mi><mo stretchy="false">&#x00028;</mo><msub><mi>R</mi><mi>k</mi></msub><mo stretchy="false">&#x00029;</mo><mo>&#x02212;</mo><mi>g</mi><mo stretchy="false">&#x00028;</mo><msub><mi>R</mi><mrow><mi>k</mi><mo>&#x02212;</mo><mn>1</mn></mrow></msub><mo stretchy="false">&#x00029;</mo></mrow><mrow><msub><mi>R</mi><mi>k</mi></msub><mo>&#x02212;</mo><msub><mi>R</mi><mrow><mi>k</mi><mo>&#x02212;</mo><mn>1</mn></mrow></msub></mrow></mfrac></mrow></math></div>
+<div class="cell"><pre class="code"><span class="k">def</span><span class="w"> </span><span class="nf">wegstein</span><span class="p">(</span><span class="n">g</span><span class="p">,</span> <span class="n">R0</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">1e-8</span><span class="p">,</span> <span class="n">qmin</span><span class="o">=-</span><span class="mi">5</span><span class="p">,</span> <span class="n">qmax</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">maxit</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">):</span>
+    <span class="n">R_old</span><span class="p">,</span> <span class="n">g_old</span> <span class="o">=</span> <span class="n">R0</span><span class="p">,</span> <span class="n">g</span><span class="p">(</span><span class="n">R0</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+    <span class="n">R</span> <span class="o">=</span> <span class="n">g_old</span>                                        <span class="c1"># first step: direct substitution</span>
+    <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">maxit</span><span class="p">):</span>
+        <span class="n">gR</span> <span class="o">=</span> <span class="n">g</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="o">**</span><span class="n">kw</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">gR</span> <span class="o">-</span> <span class="n">R</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">tol</span> <span class="o">*</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">gR</span><span class="p">)):</span>
+            <span class="k">return</span> <span class="n">k</span><span class="p">,</span> <span class="n">gR</span>
+        <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">divide</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
+            <span class="n">s</span> <span class="o">=</span> <span class="p">(</span><span class="n">gR</span> <span class="o">-</span> <span class="n">g_old</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">R</span> <span class="o">-</span> <span class="n">R_old</span><span class="p">)</span>
+            <span class="n">q</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">nan_to_num</span><span class="p">(</span><span class="n">s</span> <span class="o">/</span> <span class="p">(</span><span class="n">s</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)),</span> <span class="n">qmin</span><span class="p">,</span> <span class="n">qmax</span><span class="p">)</span>   <span class="c1"># bounded, as in Aspen</span>
+        <span class="n">R_old</span><span class="p">,</span> <span class="n">g_old</span> <span class="o">=</span> <span class="n">R</span><span class="p">,</span> <span class="n">gR</span>
+        <span class="n">R</span> <span class="o">=</span> <span class="n">q</span><span class="o">*</span><span class="n">R</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">q</span><span class="p">)</span><span class="o">*</span><span class="n">gR</span>
+
+<span class="k">for</span> <span class="n">X</span> <span class="ow">in</span> <span class="p">[</span><span class="mf">0.25</span><span class="p">,</span> <span class="mf">0.05</span><span class="p">,</span> <span class="mf">0.01</span><span class="p">]:</span>
+    <span class="n">k5</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">wegstein</span><span class="p">(</span><span class="n">loop</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">X</span><span class="o">=</span><span class="n">X</span><span class="p">)</span>
+    <span class="n">k50</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">wegstein</span><span class="p">(</span><span class="n">loop</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">qmin</span><span class="o">=-</span><span class="mi">50</span><span class="p">,</span> <span class="n">X</span><span class="o">=</span><span class="n">X</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"X = </span><span class="si">{</span><span class="n">X</span><span class="si">:</span><span class="s2">5.2f</span><span class="si">}</span><span class="s2">: direct substitution </span><span class="si">{</span><span class="n">count_iterations</span><span class="p">(</span><span class="n">X</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2">, "</span>
+          <span class="sa">f</span><span class="s2">"Wegstein (q &gt;= -5) </span><span class="si">{</span><span class="n">k5</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2">, Wegstein (q &gt;= -50) </span><span class="si">{</span><span class="n">k50</span><span class="si">:</span><span class="s2">3d</span><span class="si">}</span><span class="s2"> iterations"</span><span class="p">)</span>
+</pre><pre class="out">X =  0.25: direct substitution  57, Wegstein (q &gt;= -5)   5, Wegstein (q &gt;= -50)   5 iterations
+X =  0.05: direct substitution 222, Wegstein (q &gt;= -5)  32, Wegstein (q &gt;= -50)   5 iterations
+X =  0.01: direct substitution 494, Wegstein (q &gt;= -5)  78, Wegstein (q &gt;= -50)   5 iterations</pre></div>
+<p>For a linear loop the secant slope is the exact eigenvalue, and the ideal <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>q</mi><mo>&#x0003D;</mo><mi>&#x003BB;</mi><mo>&#x0002F;</mo><mo stretchy="false">&#x00028;</mo><mi>&#x003BB;</mi><mo>&#x02212;</mo><mn>1</mn><mo stretchy="false">&#x00029;</mo></mrow></math> jumps straight to the answer. At <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>X</mi><mo>&#x0003D;</mo><mn>0.01</mn></mrow></math>, <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003BB;</mi><mo>&#x0003D;</mo><mn>0.97</mn></mrow></math> and the ideal <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>q</mi></mrow></math> is about <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x02212;</mo><mn>32</mn></mrow></math>; the default lower bound of <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mo>&#x02212;</mo><mn>5</mn></mrow></math> cuts the step, so Wegstein is still much faster than direct substitution but not instant. Loosening the bound helps here, but on nonlinear flowsheets a large extrapolation can overshoot badly, which is why the bound exists. You will meet these bounds again in the Aspen convergence options (3.4).</p>
+<h2>Summary</h2>
+<ul>
+<li>Tearing a recycle turns a flowsheet into a fixed-point problem <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x1D411;</mi><mo>&#x0003D;</mo><mi>&#x1D420;</mi><mo stretchy="false">&#x00028;</mo><mi>&#x1D411;</mi><mo stretchy="false">&#x00029;</mo></mrow></math>.</li>
+<li>Successive substitution converges when the spectral radius of the loop matrix is below 1; the error shrinks by about <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003C1;</mi></mrow></math> per pass. High recycle means <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>&#x003C1;</mi></mrow></math> near 1 and slow convergence.</li>
+<li>The same eigenvalue makes <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>I</mi><mo>&#x02212;</mo><mi>G</mi></mrow></math> ill-conditioned: high-recycle plants are sensitive to small changes in separator performance.</li>
+<li>Jacobi and Gauss–Seidel are fixed-point iterations for <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>A</mi><mi>&#x1D431;</mi><mo>&#x0003D;</mo><mi>&#x1D41B;</mi></mrow></math>; Wegstein accelerates tear-stream convergence.</li>
+</ul>
+<blockquote class="call try"><p><strong>Try it</strong></p>
+<ol>
+<li>Make the separator perfect for A (<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><msub><mi>s</mi><mi>A</mi></msub><mo>&#x0003D;</mo><mn>1</mn></mrow></math>). What is the spectral radius? Does successive substitution still converge, and does a steady state exist? Explain physically.</li>
+<li>Swap the first and third rows of the separation-train matrix and run Jacobi. What happens, and why?</li>
+<li>Add a second recycle loop of your choice (for example, part of the product is sent back to the reactor as a diluent). Measure <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mrow><mi>G</mi></mrow></math> with <code>loop_matrix</code> and predict the iteration count before you run it.</li>
+</ol>
+</blockquote><nav class="pn"><a href="04-rank-and-specification.html">← 1.21 Under- and over-specified separation trains</a><a href="06-inert-purge.html">1.28 Inert buildup and purge →</a></nav></main></div>
+<footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>
+</body></html>

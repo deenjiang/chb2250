@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Models meet data: fitting and regression · ChBE 2250</title>
+<meta name="claude:search" content="Course notes for ChBE 2250, Modeling and Simulation in Chemical Engineering, Spring 2027: Python lessons built around chemical engineering models, each with a downloadable Jupyter notebook. Covers numerical error, quadrature, linear material balances, recycle iteration, root finding, equations of state, and the adiabatic CSTR.">
+<link rel="stylesheet" href="static/style.css">
+</head><body>
+<header class="bar"><a class="brand" href="index.html">
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
+<a class="lab" href="https://lab.dev.vanderbilt.edu/jiang-lab/teaching/">Jiang Lab</a></header>
+<div class="wrap"><nav class="side"><ul class="top"><li><a href="index.html">Home</a></li><li><a href="start.html">Getting started</a></li><li><a href="primer.html">Python primer</a></li><li><a href="reference.html">Method guide</a></li></ul>
+<p class="unit"><a href="unit1.html">Unit 1. Algebraic models</a></p><ul>
+<li><a href="lessons/01-numbers-and-error.html"><span class="d">1.12</span> Python, Jupyter, and numerical error</a></li>
+<li><a href="lessons/02-quadrature.html"><span class="d">1.14</span> Heater duty and numerical integration</a></li>
+<li><a href="lessons/03-linear-balances.html"><span class="d">1.19</span> Material balances as linear systems</a></li>
+<li><a href="lessons/04-rank-and-specification.html"><span class="d">1.21</span> Under- and over-specified separation trains</a></li>
+<li><a href="lessons/05-recycle-iteration.html"><span class="d">1.26</span> Recycle, tear streams, and iteration</a></li>
+<li><a href="lessons/06-inert-purge.html"><span class="d">1.28</span> Inert buildup and purge</a></li>
+<li><a href="lessons/07-root-finding.html"><span class="d">2.2</span> Real gases and root finding</a></li>
+<li><a href="lessons/08-van-der-waals.html"><span class="d">2.4</span> Molar volume from the van der Waals equation</a></li>
+<li><a href="lessons/09-adiabatic-cstr.html"><span class="d">2.9</span> The adiabatic CSTR and Newton's method in several variables</a></li>
+</ul>
+<p class="unit"><a href="unit2.html">Unit 2. Aspen Plus</a></p><ul>
+</ul>
+<p class="unit"><a class="on" href="unit3.html">Unit 3. Models meet data</a></p><ul>
+</ul>
+<p class="unit"><a href="unit4.html">Unit 4. Dynamics and design</a></p><ul>
+</ul></nav>
+<main><div class="hero"><p class="kicker">UNIT 3 · 3.23 – 3.30 · PYTHON (SCIPY)</p><h1>Models meet data: fitting and regression</h1></div><p>The Python notes for this unit are being written and will be posted here before the unit starts. The class topics are listed below.</p><table class="sched"><thead><tr><th>Date</th><th>Class</th></tr></thead><tbody><tr><td class='d'>T&nbsp;3.23</td><td>Interpolation, fitting, and linear least squares<div class='mmc-s'><b>Model:</b> where constitutive parameters come from; Clausius–Clapeyron form of vapor pressure <b>Method:</b> interpolation versus fitting; linear least squares <b>Check:</b> residual patterns reveal a wrong model form</div></td></tr><tr><td class='d'>R&nbsp;3.25</td><td>Heat of vaporization from vapor-pressure data<div class='mmc-s'><b>Model:</b> heat of vaporization from vapor-pressure data <b>Method:</b> weighted fits, parameter uncertainty from the covariance matrix <b>Check:</b> compare the fitted value with the literature</div></td></tr><tr><td class='d'>T&nbsp;3.30</td><td>Choosing a rate law: nonlinear regression<div class='mmc-s'><b>Model:</b> two candidate rate laws versus steady-state CSTR data <b>Method:</b> nonlinear regression and parameter confidence intervals <b>Check:</b> which model does the data support?</div></td></tr><tr class='ev'><td class='d'>R 4.1</td><td><b>Midterm 2 (Units 2 and 3)</b></td></tr></tbody></table></main></div>
+<footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>
+</body></html>
