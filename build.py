@@ -172,8 +172,7 @@ def shell(title, body, active, depth=0, lead=None):
 <link rel="stylesheet" href="{r}static/style.css">
 </head><body>
 <header class="bar"><a class="brand" href="{r}index.html">
-<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a>
-<a class="lab" href="{COURSE['lab_url']}">Jiang Lab</a></header>
+<span><b>ChBE 2250</b><br>Modeling and Simulation in Chemical Engineering</span></a></header>
 <div class="wrap"><nav class="side">{nav(active, depth)}</nav>
 <main>{lead or ''}{body}</main></div>
 <footer><p>ChBE 2250, Spring 2027 · De-en Jiang · Vanderbilt University. Course notes written for this course; code under the MIT license, text CC BY 4.0.</p></footer>

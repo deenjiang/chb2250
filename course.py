@@ -1,7 +1,6 @@
 """Course structure, taken from the master syllabus (v10-dj)."""
 
 COURSE = {
-    "lab_url": "https://lab.dev.vanderbilt.edu/jiang-lab/teaching/",
     "events": [
         {"after": "L09", "date": "R 2.11", "text": "Midterm 1 (Unit 1)", "unit": 1},
         {"after": "A08", "date": "3.15–3.19", "text": "Spring break, no class", "unit": 2},
