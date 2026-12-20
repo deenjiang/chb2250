@@ -13,7 +13,7 @@ Every page follows the course's **modeling protocol**: the physical question com
 > 5. **Solve.** Identify the mathematical structure and choose a suitable method.
 > 6. **Evaluate.** Check units, limiting cases, conservation, sensitivity, and data; if a check fails, return to step 2 or 4.
 
-**Before the first class**, read [Getting started](start.html) to install Anaconda and open a notebook. During the first week, work through the [Python primer](primer.html). Each lesson ends with **Try it** problems; homework is posted separately and is submitted as a *model card* notebook.
+**Before the first class**, read [Getting started](start.html) to install Miniforge, create the course environment, and open a notebook. During the first week, work through the [Python primer](primer.html). Each lesson ends with **Try it** problems; homework is posted separately and is submitted as a *model card* notebook.
 
 ## The four units
 
@@ -27,7 +27,7 @@ The schedule follows the syllabus. Lesson pages are linked as they become availa
 
 ## Software
 
-- **Anaconda** (Python 3 with Jupyter, NumPy, SciPy, and Matplotlib), Mac or Windows: [anaconda.com/download](https://www.anaconda.com/download). We run notebooks locally in JupyterLab.
+- **Miniforge** (Python and the conda package manager, from conda-forge), Mac or Windows: [github.com/conda-forge/miniforge](https://github.com/conda-forge/miniforge). The course environment `chbe2250` holds NumPy, SciPy, Matplotlib, pandas, and JupyterLab; we run notebooks locally. Setup steps are on [Getting started](start.html).
 - **Aspen Plus** (Unit 2), through the School of Engineering virtual lab: [engineering.vanderbilt.edu/sds/aspenone](https://engineering.vanderbilt.edu/sds/aspenone/).
 - Documentation: [NumPy](https://numpy.org/doc/stable/), [SciPy](https://docs.scipy.org/doc/scipy/reference/), [Matplotlib](https://matplotlib.org/stable/).
 

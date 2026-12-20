@@ -26,15 +26,31 @@
 </ul>
 <p class="unit"><a href="unit4.html">Unit 4. Dynamics and design</a></p><ul>
 </ul></nav>
-<main><div class="hero"><p class="kicker">BEFORE THE FIRST CLASS</p><h1>Getting started: Anaconda, Jupyter, and the model card</h1></div><h2>1. Install Anaconda</h2>
-<p>Anaconda is a free Python distribution that includes everything this course uses: Python 3, JupyterLab, NumPy, SciPy, and Matplotlib.</p>
+<main><div class="hero"><p class="kicker">BEFORE THE FIRST CLASS</p><h1>Getting started: Miniforge, Jupyter, and the model card</h1></div><h2>1. Install Miniforge and create the course environment</h2>
+<p>We use <strong>Miniforge</strong>, a free, minimal installer for Python and the <code>conda</code> package manager that installs packages from the community-run conda-forge channel. You install Miniforge once, then create one <strong>environment</strong> for this course that holds Python, JupyterLab, NumPy, SciPy, Matplotlib, and pandas.</p>
+<h3>macOS</h3>
+<p>Open <strong>Terminal</strong> (Applications → Utilities) and run these two commands, one at a time. Copy each one as a single line.</p>
+<pre><code>curl -LO &quot;https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh&quot;
+</code></pre>
+<pre><code>bash Miniforge3-$(uname)-$(uname -m).sh
+</code></pre>
+<p>Press Enter to page through the license, type <code>yes</code> to accept it, accept the default location, and answer <code>yes</code> when asked whether to initialize conda. Then <strong>close Terminal and open a new one</strong>.</p>
+<h3>Windows</h3>
 <ol>
-<li>Download the installer for your computer (Mac or Windows) from <a href="https://www.anaconda.com/download">anaconda.com/download</a>. Choose the graphical installer.</li>
-<li>Run it and accept the defaults ("Just Me" is fine). It needs about 5 GB of disk space.</li>
-<li>Open <strong>Anaconda Navigator</strong> and launch <strong>JupyterLab</strong>. (Or open a terminal, Anaconda Prompt on Windows, and type <code>jupyter lab</code>.)</li>
+<li>Download <strong>Miniforge3-Windows-x86_64.exe</strong> from the <a href="https://github.com/conda-forge/miniforge/releases/latest">Miniforge releases page</a> and run it.</li>
+<li>Choose <strong>Just Me</strong> and accept the other defaults.</li>
+<li>Open <strong>Miniforge Prompt</strong> from the Start menu. Use it, not the ordinary Command Prompt, for the commands below.</li>
 </ol>
-<p>JupyterLab opens in your web browser, but it runs on your own computer: your files stay on your laptop, and no internet connection is needed once it is installed.</p>
-<blockquote class="call note"><p><strong>Note:</strong> if you already have Python from another source, you may use it, but make sure NumPy, SciPy, Matplotlib, and JupyterLab are installed and reasonably current. In class we will assume Anaconda.</p>
+<h3>Both: create the environment and start JupyterLab</h3>
+<p>In Terminal (macOS) or Miniforge Prompt (Windows), create the course environment once. Answer <code>y</code> when conda asks to proceed; it takes a few minutes.</p>
+<pre><code>conda create -n chbe2250 numpy scipy matplotlib pandas jupyterlab
+</code></pre>
+<p>Then, <strong>every time</strong> you work on the course, activate the environment and start JupyterLab:</p>
+<pre><code>conda activate chbe2250
+jupyter lab
+</code></pre>
+<p>JupyterLab opens in your web browser, but it runs on your own computer: your files stay on your laptop, and no internet connection is needed once everything is installed. Leave the Terminal or Miniforge Prompt window open while you work; closing it stops JupyterLab.</p>
+<blockquote class="call note"><p><strong>Note:</strong> if you already have another Python installation, you may keep it, but please create the <code>chbe2250</code> environment as above so that everyone runs the same packages. In class we will assume Miniforge.</p>
 </blockquote>
 <h2>2. Check that everything works</h2>
 <p>Create a new notebook (File → New → Notebook, Python 3 kernel), paste the following into a cell, and press <strong>Shift+Enter</strong>:</p>
@@ -50,7 +66,7 @@ plt.plot(x, numpy.sin(x)); plt.show()
 </code></pre>
 <p>You should see four version numbers (Python 3.11 or newer, SciPy 1.11 or newer) and a sine wave. If not, come to office hours or contact IT <strong>before</strong> the first class: every class includes computing.</p>
 <h2>3. Organize your files</h2>
-<p>Make one folder for the course, for example <code>ChBE2250</code>, with a subfolder for lessons and one for homework. Download each lesson notebook with the <strong>Download notebook</strong> button at the top of its page and save it in the lessons folder. Open it from JupyterLab's file browser.</p>
+<p>Make one folder for the course, for example <code>ChBE2250</code>, and start JupyterLab from it (<code>cd</code> to the folder after <code>conda activate chbe2250</code>), with a subfolder for lessons and one for homework. Download each lesson notebook with the <strong>Download notebook</strong> button at the top of its page and save it in the lessons folder. Open it from JupyterLab's file browser.</p>
 <p>Run the cells in order from the top. If you edit a cell, re-run it and everything below it. When results look strange, <strong>Kernel → Restart Kernel and Run All Cells</strong> reproduces the notebook from scratch: your homework must survive this test.</p>
 <h2>4. The model card: how homework is written</h2>
 <p>Homework is submitted as a reproducible Jupyter notebook (<code>.ipynb</code>, plus an <code>.html</code> export: File → Save and Export Notebook As → HTML) organized as a <strong>model card</strong>, with the six protocol headings as the section titles:</p>

@@ -1,14 +1,45 @@
-## 1. Install Anaconda
+## 1. Install Miniforge and create the course environment
 
-Anaconda is a free Python distribution that includes everything this course uses: Python 3, JupyterLab, NumPy, SciPy, and Matplotlib.
+We use **Miniforge**, a free, minimal installer for Python and the `conda` package manager that installs packages from the community-run conda-forge channel. You install Miniforge once, then create one **environment** for this course that holds Python, JupyterLab, NumPy, SciPy, Matplotlib, and pandas.
 
-1. Download the installer for your computer (Mac or Windows) from [anaconda.com/download](https://www.anaconda.com/download). Choose the graphical installer.
-2. Run it and accept the defaults ("Just Me" is fine). It needs about 5 GB of disk space.
-3. Open **Anaconda Navigator** and launch **JupyterLab**. (Or open a terminal, Anaconda Prompt on Windows, and type `jupyter lab`.)
+### macOS
 
-JupyterLab opens in your web browser, but it runs on your own computer: your files stay on your laptop, and no internet connection is needed once it is installed.
+Open **Terminal** (Applications → Utilities) and run these two commands, one at a time. Copy each one as a single line.
 
-> **Note:** if you already have Python from another source, you may use it, but make sure NumPy, SciPy, Matplotlib, and JupyterLab are installed and reasonably current. In class we will assume Anaconda.
+```
+curl -LO "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
+```
+
+```
+bash Miniforge3-$(uname)-$(uname -m).sh
+```
+
+Press Enter to page through the license, type `yes` to accept it, accept the default location, and answer `yes` when asked whether to initialize conda. Then **close Terminal and open a new one**.
+
+### Windows
+
+1. Download **Miniforge3-Windows-x86_64.exe** from the [Miniforge releases page](https://github.com/conda-forge/miniforge/releases/latest) and run it.
+2. Choose **Just Me** and accept the other defaults.
+3. Open **Miniforge Prompt** from the Start menu. Use it, not the ordinary Command Prompt, for the commands below.
+
+### Both: create the environment and start JupyterLab
+
+In Terminal (macOS) or Miniforge Prompt (Windows), create the course environment once. Answer `y` when conda asks to proceed; it takes a few minutes.
+
+```
+conda create -n chbe2250 numpy scipy matplotlib pandas jupyterlab
+```
+
+Then, **every time** you work on the course, activate the environment and start JupyterLab:
+
+```
+conda activate chbe2250
+jupyter lab
+```
+
+JupyterLab opens in your web browser, but it runs on your own computer: your files stay on your laptop, and no internet connection is needed once everything is installed. Leave the Terminal or Miniforge Prompt window open while you work; closing it stops JupyterLab.
+
+> **Note:** if you already have another Python installation, you may keep it, but please create the `chbe2250` environment as above so that everyone runs the same packages. In class we will assume Miniforge.
 
 ## 2. Check that everything works
 
@@ -30,7 +61,7 @@ You should see four version numbers (Python 3.11 or newer, SciPy 1.11 or newer) 
 
 ## 3. Organize your files
 
-Make one folder for the course, for example `ChBE2250`, with a subfolder for lessons and one for homework. Download each lesson notebook with the **Download notebook** button at the top of its page and save it in the lessons folder. Open it from JupyterLab's file browser.
+Make one folder for the course, for example `ChBE2250`, and start JupyterLab from it (`cd` to the folder after `conda activate chbe2250`), with a subfolder for lessons and one for homework. Download each lesson notebook with the **Download notebook** button at the top of its page and save it in the lessons folder. Open it from JupyterLab's file browser.
 
 Run the cells in order from the top. If you edit a cell, re-run it and everything below it. When results look strange, **Kernel → Restart Kernel and Run All Cells** reproduces the notebook from scratch: your homework must survive this test.
 
